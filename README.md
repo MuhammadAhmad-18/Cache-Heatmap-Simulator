@@ -31,6 +31,7 @@ python -m pytest -v
 | `cache_sim/core.py` | Simulation engine: `CacheConfig`, `Cache`, replacement and write policies, 3 C's classification, heatmap counters |
 | `cache_sim/traces.py` | Access pattern generators and the trace file parser |
 | `app.py` | Streamlit user interface (tabs, one-click scenarios, charts) |
+| `live_sim.py` | The animated CPU / cache / memory view used by the *Live simulation* (auto play) and *Step-by-step* (manual) tabs |
 | `ui_style.py` | Visual design: CSS, dark and light color palettes, theme toggle script |
 | `.streamlit/config.toml` | Streamlit dark (default) and light themes |
 | `VIVA_GUIDE.md` | Complete beginner-friendly guide: theory, app tour, code walkthrough, HCI, viva Q&A |
@@ -57,8 +58,9 @@ print(cache.heatmap("accesses"))          # numpy array, sets x ways
 | Write-back / write-through, write-allocate / no-write-allocate | `Cache.access`, `Cache._write_data`; the two write radios |
 | Ready-made patterns and custom trace upload | `traces.py`; *Workload* in the sidebar |
 | Hit rate, miss rate, AMAT, the 3 C's | `Stats`, `Cache.amat`; metric row and breakdown bar |
-| Set × way heatmap and per-set bar chart | *Heatmap & results* tab (color by accesses, hits, misses or evictions) |
-| Step-by-step mode | *Step-by-step* tab: bit-level tag/index/offset split, lookup, eviction, live cache contents |
+| Set × way heatmap and per-set bar chart | *Heatmap* tab: one row per set, one square per way, colored in 5 labelled bands (unused, low, medium, high, very high) by accesses, hits, misses or evictions, with each set's hit/miss bar on the same row |
+| Animated simulation | *Live simulation* tab: plays the trace through the cache (address split, set lookup, tag compare, blocks moving between memory, cache and CPU, evictions and write-backs) with play/pause/step/speed controls |
+| Step-by-step mode | *Step-by-step* tab: type an address (or take the next one from the trace) and watch that one access animate through the same CPU / cache / memory view |
 | Compare mode | *Compare* tab: same trace, two configurations, shared color scale |
 | Correctness checked against hand calculations | `tests/test_cache.py` |
 

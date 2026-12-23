@@ -19,14 +19,40 @@ CONFLICT = "#F87171"
 COLORS = {"Hits": HIT, "Compulsory": COMPULSORY, "Capacity": CAPACITY, "Conflict": CONFLICT}
 SERIES = [GOLD["500"], COMPULSORY]          # cache A, cache B
 
-# Intensity scale: empty lines stay espresso, busy lines glow amber-gold.
-HEAT_SCALE = [
-    [0.0, ESPRESSO["750"]],
-    [0.0001, "#3A2F25"],
-    [0.35, "#7A5A30"],
-    [0.7, GOLD["600"]],
-    [1.0, GOLD["300"]],
-]
+# Heatmap: four clearly different colour bands (low -> very high) plus a faint grey for unused lines.
+# The same colours work on both themes, so the theme toggle never has to recolour the heatmap.
+HEAT_STEPS = ["#5B5BD6", "#B8408F", "#EE6C4D", "#F5BE3C"]   # indigo, magenta, coral, yellow
+HEAT_STEP_NAMES = ["low", "medium", "high", "very high"]
+HEAT_EMPTY = "rgba(140,130,120,0.18)"
+
+
+def heat_bins(zmax: int) -> tuple[list[int], list[tuple[int, int, int]]]:
+    """Split 1..zmax into 4 equal bands. Returns the band edges and (band, lo, hi) for the non-empty bands."""
+    zmax = max(int(zmax), 1)
+    edges = [0, zmax // 4, zmax // 2, zmax * 3 // 4, zmax]
+    return edges, [(k, edges[k] + 1, edges[k + 1]) for k in range(4) if edges[k + 1] >= edges[k] + 1]
+
+
+def heat_colorscale(zmax: int) -> list:
+    """Stepped Plotly colorscale matching heat_bins (whole counts never sit on a band edge)."""
+    zmax = max(int(zmax), 1)
+    edges, _ = heat_bins(zmax)
+    stops = [[0.0, HEAT_EMPTY], [0.5 / zmax, HEAT_EMPTY]]
+    for k in range(4):
+        p1 = 1.0 if k == 3 else (edges[k + 1] + 0.5) / zmax
+        stops += [[(edges[k] + 0.5) / zmax, HEAT_STEPS[k]], [p1, HEAT_STEPS[k]]]
+    return stops
+
+
+def _quartile_scale(empty: str) -> list:
+    """The same bands on a 0..1 scale (for the small heatmap in the animated view)."""
+    out = [[0.0, empty], [1e-6, empty]]
+    for k, c in enumerate(HEAT_STEPS):
+        out += [[max(k / 4, 1e-6), c], [(k + 1) / 4, c]]
+    return out
+
+
+HEAT_SCALE = _quartile_scale(ESPRESSO["750"])
 
 PLOTLY_CONFIG = {"displayModeBar": False}
 _pio.templates.default = "plotly"   # let the Streamlit chart theme apply
@@ -34,13 +60,7 @@ _pio.templates.default = "plotly"   # let the Streamlit chart theme apply
 # Light ("Alabaster") variant: same hues, darkened so they read on a cream background.
 LIGHT_COLORS = {"Hits": "#059669", "Compulsory": "#0284C7", "Capacity": "#B7832F", "Conflict": "#DC2626"}
 LIGHT_SERIES = ["#9A6A2C", "#0284C7"]
-LIGHT_HEAT_SCALE = [
-    [0.0, "#EFE8DD"],
-    [0.0001, "#F3E2C6"],
-    [0.35, "#E2B877"],
-    [0.7, "#B7832F"],
-    [1.0, "#6E4512"],
-]
+LIGHT_HEAT_SCALE = _quartile_scale("#EFE8DD")
 
 
 # Same roles as COLORS / SERIES, as CSS variables: HTML using these follows the theme instantly.
@@ -102,7 +122,6 @@ def theme_sync_js(want: str) -> str:
       document.querySelectorAll(".js-plotly-plot").forEach(gd => {
         (gd.data || []).forEach((t, i) => {
           const upd = {};
-          if (t.type === "heatmap") upd.colorscale = [to.heat];
           const mc = t.marker && typeof t.marker.color === "string" && bars[t.marker.color.toLowerCase()];
           if (mc) upd["marker.color"] = mc;
           const lc = t.line && typeof t.line.color === "string" && lines[t.line.color.toLowerCase()];
@@ -271,38 +290,24 @@ border:1px solid rgba(229,184,122,.35);border-radius:99px;padding:.2rem .55rem;w
 .ins .dot{width:7px;height:7px;border-radius:50%;background:var(--k);margin-top:.45rem;flex-shrink:0;}
 .ins .t{font-weight:600;font-size:.86rem;color:var(--text);margin-bottom:.2rem;}
 .ins .d{font-size:.8rem;color:var(--muted);line-height:1.55;}
+.story-h{margin:1.4rem 0 .6rem;color:var(--t2);}
+.story{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:1.2rem;}
+.story .ins{margin-bottom:0;}
+.hkey{display:flex;flex-wrap:wrap;gap:.6rem 1.6rem;margin:.2rem 0 .4rem;padding:.6rem .8rem;border-radius:12px;
+background:var(--card2);border:1px solid var(--line);}
+.hk-g{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .9rem;}
+.hk-t{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);}
+.hk-i{display:inline-flex;align-items:center;gap:.4rem;font-size:.8rem;color:var(--t2);white-space:nowrap;}
+.hk-i i{width:14px;height:14px;border-radius:4px;background:var(--k);border:1px solid var(--line);flex:none;}
+.hk-i b{font-family:var(--mono);font-weight:500;font-size:.75rem;color:var(--muted);}
 
-/* step-by-step */
-.verdict{display:flex;align-items:flex-start;gap:.9rem;padding:.9rem 1rem;border-radius:14px;background:var(--card);border:1px solid var(--line);
-border-left:3px solid var(--k);margin:.1rem 0 1.1rem;}
-.verdict .big{font-family:var(--mono);font-size:.78rem;font-weight:700;letter-spacing:.1em;padding:.22rem .55rem;border-radius:6px;color:#120E0C;background:var(--k);white-space:nowrap;}
-.verdict .what{font-size:.88rem;line-height:1.6;color:var(--t2);}
-.verdict .op{font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:.4rem;text-transform:uppercase;letter-spacing:.1em;text-align:center;}
+[data-testid="InputInstructions"]{display:none;}
+/* address split (How it works) */
 .split{display:flex;gap:5px;margin:.1rem 0 1rem;}
 .seg{border-radius:10px;padding:.55rem .7rem;flex:var(--w) 1 0;min-width:80px;background:var(--card);border:1px solid var(--line);border-top:3px solid var(--k);}
 .seg .bits{font-family:var(--mono);font-size:.84rem;word-break:break-all;letter-spacing:.04em;color:var(--text);}
 .seg .cap{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.08em;margin-top:.35rem;color:var(--muted);}
 .seg .cap b{color:var(--k);text-transform:none;letter-spacing:0;margin-left:.35rem;}
-.flow{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;margin:.1rem 0 1.1rem;font-family:var(--mono);font-size:.76rem;}
-.flow .st{padding:.28rem .6rem;border-radius:8px;background:var(--card);border:1px solid var(--line);color:var(--t2);}
-.flow .st.idle{color:var(--faint);}
-.flow .st.ok{border-color:var(--hit);color:var(--hit);} .flow .st.no{border-color:var(--conf);color:var(--conf);}
-.flow .ar{color:var(--faint);}
-.cgwrap{max-height:560px;overflow:auto;padding-right:4px;}
-.cg-set{display:flex;gap:6px;align-items:stretch;margin:3px 0;padding:4px;border-radius:10px;}
-.cg-set.cur{background:rgba(229,184,122,.07);outline:1px solid rgba(229,184,122,.3);}
-.cg-lbl{min-width:56px;font-family:var(--mono);font-size:.74rem;color:var(--faint);display:flex;align-items:center;}
-.cg-set.cur .cg-lbl{color:var(--gold);font-weight:600;}
-.cg-ways{display:flex;flex-wrap:wrap;gap:6px;flex:1;}
-.cg{min-width:112px;flex:1;max-width:180px;padding:.42rem .62rem;border-radius:9px;background:var(--card);border:1px solid var(--line);
-font-family:var(--mono);font-size:.72rem;line-height:1.55;color:var(--t2);}
-.cg .w{font-size:.6rem;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);display:flex;justify-content:space-between;}
-.cg.empty{background:transparent;border-style:dashed;color:var(--faint);}
-.cg.hit{border:1.5px solid var(--hit);box-shadow:0 0 14px -4px rgba(110,231,183,.45);}
-.cg.miss{border:1.5px solid var(--conf);box-shadow:0 0 14px -4px rgba(248,113,113,.45);}
-.cg .faint{color:var(--muted);}
-.dirty{color:var(--conf);font-weight:700;}
-
 /* compare */
 .vs{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:.3rem 0 1rem;}
 .cfgcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.85rem 1rem;border-left:3px solid var(--k);}
@@ -345,11 +350,11 @@ html[data-theme="light"]{--bg:#FAF7F2;--card:#FFFFFF;--card2:#F6F1E9;--deep:#F1E
 --gold:#9A6A2C;--gold2:#7A5220;--gold3:#B7832F;--hit:#059669;--comp:#0284C7;--cap:#B7832F;--conf:#DC2626;--sa:#9A6A2C;--sb:#0284C7;}
 html[data-theme="light"] .stApp{background-image:radial-gradient(rgba(154,106,44,.09) 1px,transparent 1px);}
 html[data-theme="light"] .kpi{box-shadow:0 2px 12px -4px rgba(60,40,20,.12);}
-html[data-theme="light"] .logo{background:linear-gradient(135deg,rgba(154,106,44,.12),transparent),var(--deep);box-shadow:0 0 20px -6px rgba(154,106,44,.25);}
+/* light logo: white tile, darker cells with a higher opacity floor so every cell reads on cream */
+html[data-theme="light"] .logo{color:#7A4E1A;background:linear-gradient(135deg,#FFFFFF,#F7F1E7);border-color:#D8C8B0;box-shadow:0 1px 2px rgba(60,40,20,.08),0 6px 18px -8px rgba(122,78,26,.35);}
+html[data-theme="light"] .logo rect:nth-child(1){fill-opacity:0.42}html[data-theme="light"] .logo rect:nth-child(2){fill-opacity:0.72}html[data-theme="light"] .logo rect:nth-child(3){fill-opacity:0.42}html[data-theme="light"] .logo rect:nth-child(4){fill-opacity:0.72}html[data-theme="light"] .logo rect:nth-child(5){fill-opacity:1}html[data-theme="light"] .logo rect:nth-child(6){fill-opacity:0.58}html[data-theme="light"] .logo rect:nth-child(7){fill-opacity:0.42}html[data-theme="light"] .logo rect:nth-child(8){fill-opacity:0.58}html[data-theme="light"] .logo rect:nth-child(9){fill-opacity:0.3}
 html[data-theme="light"] .stButton>button:hover{box-shadow:0 0 18px -6px rgba(154,106,44,.3);}
 html[data-theme="light"] button[data-testid="stBaseButton-primary"]{color:#FFFFFF!important;}
-html[data-theme="light"] .verdict .big{color:#FFFFFF;}
-html[data-theme="light"] .cg-set.cur{background:rgba(154,106,44,.08);outline:1px solid rgba(154,106,44,.35);}
 html[data-theme="light"] ::selection{background:#E2B877;color:#2A211B;}
 </style>
 """

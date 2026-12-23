@@ -29,7 +29,7 @@ the app and get the same result.
   13. [The access patterns (workloads)](#13-the-access-patterns-workloads)
   14. [The five example scenarios, explained](#14-the-five-example-scenarios-explained)
   15. [Heatmap tab](#15-heatmap-tab)
-  16. [Step-by-step tab](#16-step-by-step-tab)
+  16. [Live simulation and Step-by-step tabs](#16-live-simulation-and-step-by-step-tabs)
   17. [Compare tab](#17-compare-tab)
   18. [How it works tab, theme toggle and sidebar](#18-how-it-works-tab-theme-toggle-and-sidebar)
 - **Part 3: The code**
@@ -172,8 +172,9 @@ For a 1 KB cache with 16 B blocks (64 lines):
   comparators, more power and a slightly slower hit time.
 - This is why real L1 caches are usually 4- to 12-way, not fully associative.
 
-In the app's heatmap, **rows are sets and columns are ways**. So a direct-mapped cache looks like a
-tall single column, and a fully associative cache looks like a single wide row.
+In the app's heatmap, **rows are sets and columns are ways** (one row per set). So a direct-mapped
+cache looks like a tall single column, a 4-way cache has 4 columns, and a fully associative cache
+(one set) is a single wide row.
 
 ## 5. Splitting an address into tag, index and offset
 
@@ -257,7 +258,7 @@ This is the algorithm in `Cache.access`:
      Load the new block into the line.
 6. Update all the counters (statistics, heatmap cells, per-set bars, the log).
 
-The Step-by-step tab shows exactly these stages as a flow:
+The Live simulation and Step-by-step tabs animate exactly these stages:
 `Address → Split → Select set → Compare tags → Hit/Miss → (Evict → Fill)`.
 
 ## 7. Replacement policies
@@ -449,16 +450,18 @@ is *not* an eviction.
 │  SIDEBAR     │  [logo] Cache Heatmap Simulator                     [☀/☾]   │
 │              │         Watch every access hit or miss.                     │
 │ Cache A      │                                                             │
-│ geometry     │  EXAMPLES: [Thrashing][Matrix multiply][Fits in cache]...   │
+│ geometry     │  EXAMPLES: [Thrashing][✓ Matrix multiply][Fits in cache]... │
 │ (size, block,│                                                             │
-│ ways, policy,│  Tabs: Heatmap | Step-by-step | Compare | How it works      │
+│ ways, policy,│  Tabs: Heatmap | Live | Step | Compare | How it works       │
 │ write rules) │                                                             │
 │              │  ┌─Hit rate─┐┌─Miss rate─┐┌──AMAT──┐┌─Evictions─┐          │
 │ Timing and   │  └──────────┘└───────────┘└────────┘└───────────┘          │
-│ address      │  ┌── Heatmap + per-set bars ──────────┐ ┌─ Findings ─┐      │
-│              │  │                                    │ │            │      │
-│ Workload     │  └────────────────────────────────────┘ └────────────┘      │
-│ (pattern)    │  ┌── Hit rate over time ──────────────────────────────┐     │
+│ address      │  WHAT HAPPENED: [finding] [finding] [finding]               │
+│              │  ┌── Where did the accesses go? ──────────────────────┐     │
+│ Workload     │  │  colour key | heatmap (row = set) | bar per set    │     │
+│ (pattern)    │  │  (each set's bar is on the same row as the set)    │     │
+│              │  └────────────────────────────────────────────────────┘     │
+│              │  ┌── Hit rate over time ──────────────────────────────┐     │
 └──────────────┴─────────────────────────────────────────────────────────────┘
 ```
 
@@ -549,6 +552,11 @@ The **Examples** buttons load a ready-made setup into both Cache A and Cache B, 
 story. Open the **Compare** tab after clicking to see A vs B side by side. All caches use 16 B blocks
 and LRU unless stated.
 
+**Knowing where you are:** the loaded example's button turns gold with a ✓. **Click it again to
+deselect it**: the settings go back to the defaults the app opens with. If you change any setting after
+loading an example, the highlight disappears (it is no longer exactly that example); clicking the button
+loads it again.
+
 | Example | Cache A | Cache B | Lesson |
 |---|---|---|---|
 | **Thrashing** | 1 KB direct-mapped: **0.0%** | 1 KB fully associative: **75.0%** | conflict misses |
@@ -561,7 +569,7 @@ and LRU unless stated.
 - Pattern: 64 accesses with a stride of 256 elements × 4 B = **1024 B**, repeated 4 times (256
   accesses in total).
 - 1024 B is exactly the direct-mapped cache's wrap distance (64 sets × 16 B), so **every address maps
-  to set 0**. The heatmap shows one bright cell at the top and 63 empty rows. That is the visual
+  to set 0**. The heatmap shows one bright (yellow) square at the top (set 0) and 63 grey, unused rows. That is the visual
   signature of thrashing.
 - Cache A: pass 1 gives 64 compulsory misses. Passes 2–4 give 192 **conflict** misses. 255 evictions
   (the first miss filled an empty line).
@@ -605,9 +613,21 @@ direct-mapped cache. The result is **0% hits**:
 - **Evictions**: plus write-backs (write-back) or memory writes (write-through).
 
 ### "Where did the accesses go?": the heatmap
-- Each **cell is one physical cache line**. Row = set number, column = way number.
-- The colour shows how much activity that line had: dark/empty = 0, bright = most active. You choose
-  the metric with the toggle:
+- Each **square is one physical cache line**. Row = set number, column = way number (one row per set,
+  as in the proposal).
+- A fully associative cache has one set, so it shows as one row of ways and has no per-set bars.
+- The colour shows how much activity that line had, in **5 clearly different bands**. A colour key
+  above the chart gives the exact count range of each band (they are quarters of the busiest line):
+
+  | Colour | Band | Example (busiest line = 100) |
+  |---|---|---|
+  | faint grey | **unused** | 0 |
+  | indigo / purple | **low** | 1–25 |
+  | magenta / pink | **medium** | 26–50 |
+  | coral / orange | **high** | 51–75 |
+  | yellow | **very high** | 76–100 |
+
+  The same colours are used in light and dark mode. You choose what is counted with the toggle:
   - **Accesses** = hits in that line + blocks loaded into it
   - **Hits** = hits in that line
   - **Misses** = blocks loaded into that line because of a miss
@@ -616,21 +636,21 @@ direct-mapped cache. The result is **0% hits**:
 - Misses under no-write-allocate do not use any line, so they appear only in the bars.
 
 ### The per-set bars (right of the heatmap)
-For each set, a stacked horizontal bar shows **Hits** (green), **Compulsory** (blue), **Capacity**
+Each set's bar is on the same row as that set in the heatmap. It is a stacked bar showing **Hits** (green), **Compulsory** (blue), **Capacity**
 (gold) and **Conflict** (red). So you can see *where* the misses are and *what kind* they are at the
 same time.
 
 ### How to read patterns
 | What you see | What it means |
 |---|---|
-| One bright row, the rest dark | thrashing: many blocks fight for one set (conflict misses) |
+| One yellow row, the rest grey | thrashing: many blocks fight for one set (conflict misses) |
 | Every other row, or every 4th row, used | the stride skips sets; part of the cache is wasted |
 | Even colour everywhere | accesses are spread well across the sets |
 | Lots of red in the bars | conflict misses: try more ways, a different stride, or padding |
 | Lots of gold in the bars | capacity misses: you need a bigger cache or loop blocking |
 
-### Findings panel
-Plain-language diagnosis produced by simple rules (function `insights` in `app.py`):
+### "What happened" (findings)
+Shown as cards right under the metric cards. Plain-language diagnosis produced by simple rules (function `insights` in `app.py`):
 - **Hot set**: one set gets more than max(3/S, 10%) of all accesses. An even spread would be 1/S.
 - **Unused sets**: "48 of 64 sets never used".
 - **Conflict misses ≥ 30% of misses**: suggests more ways, a different stride or padding.
@@ -650,23 +670,51 @@ Two lines:
 An expandable table of the first 5,000 accesses (step, address, R/W, tag, set, way, hit/miss, miss
 type, eviction). **Download trace** saves the current workload as a trace file you can upload later.
 
-## 16. Step-by-step tab
+## 16. Live simulation and Step-by-step tabs
 
-This tab is for *learning one access at a time*.
+### Live simulation tab (watch the cache work)
 
-- **Type an address** (hex or decimal), choose Read or Write, and press **Access**.
-- Or press **Next from trace / Next 10 / Next 100** to replay the current workload. A progress bar
-  shows the position. **Reset** empties the cache.
-- **Verdict**: a big HIT or MISS, with a sentence explaining why. For example: "Conflict miss: a fully
-  associative cache would have hit; too many blocks map to set 0. The set is full, so LRU evicts block
-  0x400 from way 0."
-- **Address split**: the address in binary, coloured into tag / index / offset with each field's value.
-- **Lookup**: the flow `0x… → Split → Set i → Compare N tag(s) → Hit/Miss → Evict/Fill`.
-- **Running totals**: the same 4 cards, compact.
-- **Cache contents**: a live grid of every set and way, showing tag, block address and a "dirty"
-  badge. The line just used is outlined green (hit) or red (miss). For large caches, 16 sets around
-  the last accessed set are shown.
-- **History**: the last 50 accesses.
+Press **Play** and the trace is sent through the cache one access at a time, as an animation:
+
+1. **CPU** (left) issues the access, for example `LOAD 0x00000400`, and the address splits into its
+   **tag / index / offset** bits.
+2. The **index selects a set**: that row of the **Cache** (middle) lights up, and every line in it is
+   compared with the tag.
+3. **Hit**: the matching line glows and pulses green, Main memory says it is *not needed*, and the
+   **block itself (e.g. `0x40 → CPU`) flies from the cache line to the CPU**, which lights up green.
+   A store hit instead sends a `store → block` chip from the CPU into the line.
+4. **Miss**: the set flashes red, with the miss type (compulsory / capacity / conflict). Then:
+   - If the set is full, the replacement policy picks a victim. A **dirty** victim flies back to
+     **Main memory** (right) as a red "write-back" chip; a clean one simply fades out.
+   - The requested **block flies from memory into the cache line**, then the data goes on to the CPU.
+   - Stores also show the write policy: write-back marks the line **D** (dirty); write-through sends a
+     "write" chip to memory; no-write-allocate sends the store straight to memory and leaves the cache
+     unchanged.
+5. A narration list explains every step in plain words. The running totals, the "heatmap so far" and
+   the colored strip of recent accesses update live.
+
+**Controls**: Play/Pause (space), Step (→), Back (←), Reset, a scrubber to jump anywhere, and speeds
+½× to 4× (animated), plus **Fast** and **Turbo**, which skip the motion to show patterns emerging.
+
+**Why you can trust it**: the animation replays the engine's own results (which way was hit or filled,
+which block was evicted, whether it was dirty), so it always matches the simulator. Its final totals
+were checked against the engine. It shows the first 5,000 accesses of a trace.
+
+### Step-by-step tab
+
+This tab is for *learning one access at a time, at your own pace*. It uses **the same animated view**
+as the Live simulation tab (CPU, Cache, Main memory, narration, running totals, heatmap so far and the
+recent-accesses strip), but there is no Play button: **you** choose each access.
+
+- **Type an address** (hex like `0x1A2B`, or decimal), choose **Read** or **Write**, and press
+  **Access** (or just press Enter). The access is simulated by the engine and then animated:
+  split → select set → compare tags → hit, or miss → evict → fetch block.
+- **Next from trace** takes the next access from the current workload (hovering the button shows
+  which access number it is).
+- **Reset** empties the cache and starts the workload from the beginning.
+- The cache keeps its contents between accesses, so you can build up a set yourself and watch the
+  next access hit or evict. Example (default 1 KB direct-mapped cache): `0x12345678` is a compulsory
+  miss into set 39; `0x12345A78` has the same index but a different tag, so it evicts the first block.
 
 If you change any setting, the step cache resets automatically, and a small message tells you so.
 
@@ -680,7 +728,8 @@ If you change any setting, the step cache resets automatically, and a small mess
   better, and "better" is direction-aware: for hit rate, higher is good; for misses and AMAT, lower
   is good.
 - **Side-by-side heatmaps**, with a **Same color scale** toggle. When it is on, both heatmaps use the
-  same maximum, so equal colours mean equal counts and the comparison is honest. When it is off, each
+  same maximum (and one shared colour key), so equal colours mean equal counts and the comparison is
+  honest. When it is off, each
   heatmap uses its own range, which makes detail visible inside each.
 - **Hit rate over time** for both caches on one chart (gold = A, blue = B).
 
@@ -821,7 +870,7 @@ read workload widgets -> trace_key              (pattern_widgets)
 trace = build_trace(...)                        (cached)
 cache_a = run_sim(config A, trace)              (cached)
 header + example buttons
-Heatmap tab:  cards, heatmap_figure, findings, hit_rate_figure, log
+Heatmap tab:  cards, findings, heatmap_figure (heatmap + bars), hit_rate_figure, log
 Step tab:     step cache in session_state, verdict, split, flow, grid
 Compare tab:  config B -> cache_b = run_sim(...), banner, cards, two heatmaps, chart
 Help tab
@@ -882,13 +931,13 @@ This is a CS-337 HCI & Computer Graphics project, so expect questions on *design
 | Principle | Where you can see it in the app |
 |---|---|
 | **Overview first, zoom and filter, details on demand** (Shneiderman's mantra) | The heatmap gives the overview. The metric toggle filters. Hovering a cell, the access log and the Step-by-step tab give details. |
-| **Immediate feedback** (Norman) | No "Run" button; every change re-simulates and redraws at once. Step mode shows HIT/MISS instantly with an explanation. |
-| **Visibility of system state** | The address split, the live cache contents grid, the progress bar in step mode, and toasts like "Settings changed – the step cache was reset". |
+| **Immediate feedback** (Norman) | No "Run" button; every change re-simulates and redraws at once. Step-by-step animates each access you type, with HIT/MISS and the reason. |
+| **Visibility of system state** | The highlighted example button (which example is loaded), the address split, the animated cache contents, the running totals, and toasts like "Settings changed – the step cache was reset". |
 | **Recognition rather than recall** | The Example buttons load meaningful setups, so users don't have to remember good parameter combinations. Policy help is shown on hover. |
 | **Progressive disclosure** | Rarely used options (timing, address width, Cache B settings, the access log) are inside expanders. Beginners see only what they need. |
 | **Error prevention and tolerance** | Sliders only offer valid powers of two. Invalid combinations show a clear message instead of crashing. Bad trace lines are skipped with a warning. |
 | **Consistency** | The same colour always means the same thing: green = hit, blue = compulsory, gold = capacity, red = conflict. This holds in the cards, bars, heatmap, step view and help. |
-| **Match with the real world / plain language** | The Findings panel turns numbers into sentences ("Conflict misses are 72% of misses. More ways, a different stride or padding would help"). |
+| **Match with the real world / plain language** | The "What happened" findings turn numbers into sentences ("Conflict misses are 72% of misses. More ways, a different stride or padding would help"). |
 | **Minimalist design** | We removed decorative text, duplicate boxes and Streamlit's default menu bar. The sidebar hides itself when scrolling to give space to the content. |
 | **User control and freedom** | Reset in step mode, light/dark choice, the Same color scale toggle, and the ability to change any parameter at any time. |
 | **Learnability** | Step-by-step mode plus the How it works tab let a novice build understanding gradually. |
@@ -908,16 +957,18 @@ cache behaviour, not just measure it.
 - **Why a heatmap?** The cache *is* a 2-D grid (sets × ways), so a grid of coloured cells maps the
   hardware structure directly onto the screen. Patterns like "one hot row" jump out pre-attentively,
   meaning the eye notices them before reading any number.
-- **Colour mapping (a transfer function from value to colour).** The heatmap uses a **sequential**
-  colour scale. Lightness and saturation increase steadily with the count, so more activity always
-  looks "hotter". Zero has its own distinct colour, so "never used" and "used a little" can be told
-  apart (the scale has a special stop at 0.0001 for this).
+- **Colour mapping (a transfer function from value to colour).** The heatmap uses a **stepped
+  (binned) colour scale**: the counts are split into 4 equal bands (low, medium, high, very high),
+  each with a clearly different hue (indigo → magenta → coral → yellow, getting warmer and brighter),
+  plus faint grey for 0. Distinct bands are easier to read and name than a smooth gradient, and the
+  colour key gives each band's exact range. Zero has its own colour, so "never used" and "used a
+  little" can be told apart. Hovering still gives the exact number.
 - **Categorical colours for the 3 C's.** Four clearly different hues (green, blue, gold, red), chosen
   to be distinguishable and kept identical everywhere.
 - **Theme-aware colours.** Dark mode uses bright colours on dark brown; light mode uses darker
   versions of the same hues on cream. The hue stays the same, so the meaning stays the same.
 - **Linked views.** The heatmap (per line) and the stacked bars (per set) share the same set axis, so
-  each row of the heatmap lines up with its bar.
+  each row of the heatmap lines up with its bar on the right.
 - **Same-scale comparison.** In Compare, a shared colour maximum avoids a classic visualisation
   mistake: two charts with different scales that look similar but mean different things.
 - **Rendering.** Plotly draws the charts in the browser and supports hover tooltips. Long traces are
@@ -956,17 +1007,17 @@ Say these confidently. Knowing your limits shows understanding.
 
 1. **(30 s) Introduce:** "Our app simulates a CPU cache and shows where accesses land and why misses
    happen."
-2. **(60 s) Thrashing:** click *Thrashing*.
+2. **(60 s) Thrashing:** click *Thrashing*, open **Live simulation** and press Play: every block lands in set 0 and
+   evicts the previous one.
    - The hit rate is 0% and the heatmap has one bright cell in set 0.
    - Explain: a 1 KB stride equals the cache's wrap distance, so every address has the same index bits.
    - The bars are red, meaning conflict misses.
 3. **(45 s) Fix it:** open *Compare*. Cache B is fully associative and gets 75%, with zero conflict
    misses. "Same data, same size; only the placement rule changed."
 4. **(60 s) Step-by-step:**
-   - Press *Next from trace* a few times.
-   - Show the binary address split, the HIT/MISS verdict with its reason, and the cache grid with the
-     evicted block.
-   - Type an address yourself, such as `0x400`.
+   - Press *Next from trace* a few times and narrate the animation: address split, set selected,
+     tag compare, HIT/MISS with its type, block flying in from memory.
+   - Type an address yourself, such as `0x400`: same set as `0x0`, different tag, so it evicts it.
 5. **(45 s) Matrix multiply:** direct-mapped 90.6% vs 4-way 94.7%. Conflicts drop from 861 to 0.
    Mention padding (96.7%).
 6. **(30 s) LRU cliff:** LRU 0% vs Random 60.8%. "LRU is not always best."
@@ -1068,7 +1119,7 @@ the standard reference in the textbook definition.
 
 **Q: Can a fully associative cache have conflict misses in your app?**
 Only with a non-LRU policy. The shadow cache is LRU, so if FIFO or Random evicts a block that LRU would
-have kept, it is counted as conflict. The findings panel explains this.
+have kept, it is counted as conflict. The "What happened" findings explain this.
 
 **Q: Why are there no conflict misses in the Random-access example even with a direct-mapped cache of
 16 KB?**
@@ -1143,7 +1194,8 @@ O(ways) for the tag search and victim choice. The shadow cache update is O(1).
 - Minimalism.
 
 **Q: Why these colours?**
-A sequential scale for counts (brighter = more), with a distinct colour for zero. Four distinct
+For the heatmap, 4 stepped bands with clearly different hues (indigo, magenta, coral, yellow =
+low → very high) plus grey for zero, with a key giving each band's range. Four distinct
 categorical hues for hit and the 3 C's, identical across every view. In light mode the same hues are
 darker for contrast.
 

@@ -22,7 +22,9 @@ import ui_style
 from cache_sim import REPLACEMENT_POLICIES, Cache, CacheConfig, format_bytes, traces
 
 importlib.reload(ui_style)   # pick up style edits without restarting the server
-from ui_style import CSS, CV, CV_SERIES, LIGHT_CSS, PLOTLY_CONFIG, icon, logo, palette, theme_sync_js  # noqa: E402
+from live_sim import live_sim_html  # noqa: E402
+from ui_style import (CSS, CV, CV_SERIES, HEAT_EMPTY, HEAT_STEP_NAMES, HEAT_STEPS, LIGHT_CSS,  # noqa: E402
+                      PLOTLY_CONFIG, heat_bins, heat_colorscale, icon, logo, palette, theme_sync_js)
 
 st.set_page_config(page_title="Cache Heatmap Simulator", page_icon="▦", layout="wide",
                    initial_sidebar_state="expanded")
@@ -222,7 +224,23 @@ def pattern_widgets() -> tuple[tuple, bytes | None, int]:
     return (name, tuple(sorted(p.items()))), file_bytes, length
 
 
+def active_scenario() -> str | None:
+    """The example whose settings all match the current ones (None if the user changed anything)."""
+    for name, sc in SCENARIOS.items():
+        if all(ss.get(k) == v for k, v in sc["state"].items()):
+            return name
+    return None
+
+
 def apply_scenario(name: str) -> None:
+    """Load an example; clicking the example that is already loaded deselects it (back to the defaults)."""
+    if active_scenario() == name:
+        for k in SCENARIOS[name]["state"]:
+            if k in DEFAULTS:
+                st.session_state[k] = DEFAULTS[k]
+        st.session_state.pop("last_scenario", None)
+        st.toast(f"Cleared example: {name}. Back to the default settings.")
+        return
     st.session_state["last_scenario"] = name
     for k, v in SCENARIOS[name]["state"].items():
         st.session_state[k] = v
@@ -262,49 +280,66 @@ def run_sim(cfg_tuple: tuple, trace_key: tuple, _trace: list) -> Cache:
 # --------------------------------------------------------------------------- #
 # Charts
 # --------------------------------------------------------------------------- #
-def heatmap_figure(cache: Cache, metric: str, zmax: float | None = None, show_bars: bool = True,
-                   height: int | None = None) -> go.Figure:
-    z = cache.heatmap(METRICS[metric])
-    S, W = z.shape
-    sets = np.arange(S)
-    if height is None:
-        height = int(min(max(150 + S * 16, 320), 900))
-    frac = min(0.6, 0.25 + 0.05 * W)            # narrow heatmap for caches with few ways
+def heatmap_zmax(cache: Cache, metric: str) -> int:
+    return max(int(cache.heatmap(METRICS[metric]).max()), 1)
 
+
+def heatmap_figure(cache: Cache, metric: str, zmax: int | None = None, show_bars: bool = True) -> go.Figure:
+    """Set x way heatmap: one row per set, one square per way, coloured in four bands (see heat_key_html).
+    With show_bars, each set's hits and misses are drawn as a stacked bar on the same row, to the right."""
+    z = cache.heatmap(METRICS[metric])                     # shape (sets, ways)
+    S, W = z.shape
+    zmax = zmax or heatmap_zmax(cache, metric)
+    sets = np.arange(S)
+    show_bars = show_bars and S > 1                        # fully associative: one set, nothing to break down
+    height = int(min(max(110 + S * 15, 260), 900)) if S > 1 else 190
     heat = go.Heatmap(
-        z=z, x=np.arange(W), y=sets, zmin=0, zmax=zmax if zmax else max(int(z.max()), 1),
-        colorscale=HEAT_SCALE, xgap=2 if W <= 64 else 0, ygap=2 if S <= 64 else 0,
-        hovertemplate="Set %{y}, way %{x}<br>" + metric + ": %{z:,}<extra></extra>",
-        colorbar=dict(orientation="h", thickness=8,
-                      len=frac * 0.9 if show_bars else 0.8, x=frac / 2 if show_bars else 0.5, y=-0.11,
-                      yanchor="top", outlinewidth=0, tickfont=dict(size=10)),
-    )
+        z=z, x=np.arange(W), y=sets, zmin=0, zmax=zmax, colorscale=heat_colorscale(zmax), showscale=False,
+        xgap=2 if W <= 64 else 0, ygap=2 if S <= 64 else 0,
+        hovertemplate="Set %{y}, way %{x}<br>" + metric + ": %{z:,}<extra></extra>")
     if not show_bars:
         fig = go.Figure(heat)
-        fig.update_xaxes(title="Way", dtick=1 if W <= 32 else None, showgrid=False)
-        fig.update_yaxes(title="Set", autorange="reversed", dtick=1 if S <= 32 else None, showgrid=False)
-    else:
-        fig = make_subplots(rows=1, cols=2, shared_yaxes=True, column_widths=[frac, 1 - frac],
-                            horizontal_spacing=0.035,
-                            subplot_titles=(f"{metric} per set × way", "Per-set hits and misses"))
-        fig.add_trace(heat, 1, 1)
-        parts = [("Hits", cache.set_hits)] + [
-            (m.capitalize(), cache.set_miss_types[m]) for m in ("compulsory", "capacity", "conflict")]
-        for label, values in parts:
-            fig.add_trace(go.Bar(y=sets, x=values, orientation="h", name=label, marker_color=COLORS[label],
-                                 marker_line_width=0,
-                                 hovertemplate="Set %{y}<br>" + label + ": %{x:,}<extra></extra>"), 1, 2)
-        fig.update_layout(barmode="stack", bargap=0.2 if S <= 64 else 0,
-                          legend=dict(orientation="h", x=1, xanchor="right", y=1.07, yanchor="bottom",
-                                      traceorder="normal"))
-        fig.update_xaxes(title="Way", dtick=1 if W <= 32 else None, showgrid=False, row=1, col=1)
-        fig.update_xaxes(title="Accesses", row=1, col=2)
-        fig.update_yaxes(title="Set", autorange="reversed", dtick=1 if S <= 32 else None, showgrid=False,
-                         row=1, col=1)
-        fig.update_annotations(font=dict(size=13), xanchor="left", x=0)
-        fig.layout.annotations[1].update(x=frac + 0.035)
-    fig.update_layout(height=height, margin=dict(l=8, r=8, t=52, b=80))
+        fig.update_xaxes(title="Way", dtick=1 if W <= 32 else None, showgrid=False, zeroline=False)
+        fig.update_yaxes(title="Set", autorange="reversed", dtick=1 if S <= 32 else None, showgrid=False, zeroline=False)
+        fig.update_layout(height=height, margin=dict(l=8, r=8, t=12, b=8))
+        return fig
+    frac = min(0.6, 0.25 + 0.05 * W)                       # narrow heatmap for caches with few ways
+    fig = make_subplots(rows=1, cols=2, shared_yaxes=True, column_widths=[frac, 1 - frac],
+                        horizontal_spacing=0.035,
+                        subplot_titles=("Each square is one cache line", "Hits and misses in each set"))
+    fig.add_trace(heat, 1, 1)
+    parts = [("Hits", cache.set_hits)] + [
+        (m.capitalize(), cache.set_miss_types[m]) for m in ("compulsory", "capacity", "conflict")]
+    for label, values in parts:
+        fig.add_trace(go.Bar(y=sets, x=values, orientation="h", name=label, marker_color=COLORS[label],
+                             marker_line_width=0, showlegend=False,
+                             hovertemplate="Set %{y}<br>" + label + ": %{x:,}<extra></extra>"), 1, 2)
+    fig.update_layout(barmode="stack", bargap=0.2 if S <= 64 else 0)
+    fig.update_xaxes(title="Way", dtick=1 if W <= 32 else None, showgrid=False, zeroline=False, row=1, col=1)
+    fig.update_xaxes(title="Accesses", row=1, col=2)
+    fig.update_yaxes(title="Set", autorange="reversed", dtick=1 if S <= 32 else None, showgrid=False, zeroline=False,
+                     row=1, col=1)
+    fig.update_annotations(font=dict(size=13), xanchor="left", x=0)
+    fig.layout.annotations[1].update(x=frac + 0.035)
+    fig.update_layout(height=height, margin=dict(l=8, r=8, t=36, b=8))
     return fig
+
+
+def heat_key_html(metric: str, zmax: int, bars: bool = True) -> str:
+    """Colour key shown above the heatmap: what each square colour and each bar colour means."""
+    _, bands = heat_bins(zmax)
+    item = lambda k, text, num="": (f'<span class="hk-i" style="--k:{k}"><i></i>{text}'
+                                    f'{f" <b>{num}</b>" if num else ""}</span>')
+    sq = item(HEAT_EMPTY, "unused", "0") + "".join(
+        item(HEAT_STEPS[k], HEAT_STEP_NAMES[k], f"{lo:,}" if lo == hi else f"{lo:,}–{hi:,}") for k, lo, hi in bands)
+    out = (f'<div class="hkey"><div class="hk-g"><span class="hk-t">Squares · {metric.lower()} per line</span>'
+           f'{sq}</div>')
+    if bars:
+        out += ('<div class="hk-g"><span class="hk-t">Bars · per set</span>' + "".join(
+            item(CV[k], lbl) for k, lbl in (("Hits", "Hit"), ("Compulsory", "Compulsory miss"),
+                                             ("Capacity", "Capacity miss"), ("Conflict", "Conflict miss")))
+                + "</div>")
+    return out + "</div>"
 
 
 def hit_rate_figure(runs: list[tuple[str, Cache]]) -> go.Figure:
@@ -509,27 +544,38 @@ for w in trace_warnings[:5]:
     st.warning(w)
 
 html(f'<div class="lblrow"><div class="lbl-sm">{icon("layers", 14)}Examples</div></div>')
+active = active_scenario()
 cols = st.columns(len(SCENARIOS))
 for col, (name, sc) in zip(cols, SCENARIOS.items()):
-    col.button(name, help=sc["desc"], icon=sc["icon"], on_click=apply_scenario, args=(name,), width="stretch",
-               key=f"scn_{name}")
+    col.button(name, help=sc["desc"] + (" Click again to deselect it." if name == active else ""),
+               icon=":material/check:" if name == active else sc["icon"],
+               type="primary" if name == active else "secondary", on_click=apply_scenario, args=(name,),
+               width="stretch", key=f"scn_{name}")
 
-tab_heat, tab_step, tab_cmp, tab_help = st.tabs(
-    [":material/grid_view: Heatmap", ":material/play_circle: Step-by-step", ":material/compare_arrows: Compare",
+tab_heat, tab_live, tab_step, tab_cmp, tab_help = st.tabs(
+    [":material/grid_view: Heatmap", ":material/play_circle: Live simulation", ":material/touch_app: Step-by-step",
+     ":material/compare_arrows: Compare",
      ":material/menu_book: How it works"])
 
 # ============================ Heatmap & results ============================= #
 with tab_heat:
     html(kpi_html(cache_a))
 
-    left, right = st.columns([7, 3], gap="medium")
-    with left, st.container(border=True):
-        section("Where did the accesses go?", "Rows are sets, columns are ways.", "grid")
-        metric = st.segmented_control("Color by", list(METRICS), key="metric_a", label_visibility="collapsed")
-        plot(heatmap_figure(cache_a, metric or "Accesses"), key="heat_a")
-    with right, st.container(border=True):
-        html(f'<div class="fhdr"><div class="lbl-sm">{icon("bulb", 14)}Findings</div></div>')
-        html(insights_html(cache_a))
+    html(f'<div class="lbl-sm story-h">{icon("bulb", 14)}What happened</div>'
+         f'<div class="story">{insights_html(cache_a)}</div>')
+
+    with st.container(border=True):
+        multi = cache_a.cfg.num_sets > 1
+        if multi:
+            sub = ("One row per set. Left: one square per way (cache line), coloured by how busy it was. "
+                   "Right: the hits and misses of that set, on the same row.")
+        else:
+            sub = ("Fully associative: there is only one set, so the single row holds every line. The totals "
+                   "above give the hits and misses.")
+        section("Where did the accesses go?", sub, "grid")
+        metric = st.segmented_control("Color the squares by", list(METRICS), key="metric_a") or "Accesses"
+        html(heat_key_html(metric, heatmap_zmax(cache_a, metric), bars=multi))
+        plot(heatmap_figure(cache_a, metric), key="heat_a")
 
     with st.container(border=True):
         section("Hit rate over time", ic="trend")
@@ -539,6 +585,12 @@ with tab_heat:
         st.dataframe(style_log(log_frame(cache_a)), width="stretch", hide_index=True, height=380)
         st.download_button("Download trace", traces.to_text(trace), file_name="trace.txt", icon=":material/download:",
                            help="Save the generated trace to reuse it as a custom trace file.")
+
+
+# ============================ Live simulation =============================== #
+with tab_live:
+    st.html(live_sim_html(cache_a, len(trace), ui_style.HEAT_SCALE, ui_style.LIGHT_HEAT_SCALE),
+            unsafe_allow_javascript=True)
 
 
 # ============================ Step-by-step ================================== #
@@ -552,6 +604,10 @@ def step_reset(cfg: CacheConfig) -> None:
 def step_manual() -> None:
     try:
         addr = traces.parse_number(ss.step_addr.strip() or "0")
+    except ValueError:
+        ss.step_error = f"'{ss.step_addr}' is not an address. Use hex like 0x1A2B or a decimal number."
+        return
+    try:
         ss.step_last = ss.step_cache.access(addr, ss.step_op == "Write")
         ss.step_error = None
     except ValueError as e:
@@ -573,37 +629,6 @@ def step_trace(n: int, trace: list) -> None:
             break
 
 
-def verdict_html(r, cfg: CacheConfig) -> str:
-    if r is None:
-        return ('<div class="verdict" style="--k:rgba(128,128,128,.45)"><div class="big">READY</div>'
-                '<div class="what">Enter an address and press Access, or step through the current workload.'
-                '</div></div>')
-    parts = []
-    if r.hit:
-        parts.append(f"Set {r.index} already holds tag <code>{r.tag:#x}</code> in way {r.way}.")
-        if r.is_write:
-            parts.append("The line is marked dirty (write-back)." if cfg.write_back
-                         else "The data is also written to memory (write-through).")
-    else:
-        why = {"compulsory": "Compulsory miss: this block has never been used before.",
-               "capacity": "Capacity miss: a fully associative cache of this size would also miss.",
-               "conflict": f"Conflict miss: a fully associative cache would have hit; too many blocks map "
-                           f"to set {r.index}."}[r.miss_type]
-        parts.append(why)
-        if r.way is None:
-            parts.append("No-write-allocate: the write goes to memory and the cache is unchanged.")
-        elif r.evicted_addr is not None:
-            wb = " It was dirty, so it is written back first." if r.evicted_dirty else ""
-            parts.append(f"The set is full, so {cfg.replacement} evicts block <code>{r.evicted_addr:#x}</code> "
-                         f"from way {r.way}.{wb}")
-        else:
-            parts.append(f"The block is loaded into empty way {r.way}.")
-    color = CV["Hits"] if r.hit else CV["Conflict"]
-    op = "write" if r.is_write else "read"
-    return (f'<div class="verdict" style="--k:{color}"><div><div class="big">{"HIT" if r.hit else "MISS"}</div>'
-            f'<div class="op">{op}</div></div><div class="what">{" ".join(parts)}</div></div>')
-
-
 def split_html(cfg: CacheConfig, addr: int) -> str:
     b = format(addr, f"0{cfg.address_bits}b")
     t, i = cfg.tag_bits, cfg.index_bits
@@ -617,55 +642,6 @@ def split_html(cfg: CacheConfig, addr: int) -> str:
         for k, bits, lbl, val, n in segs) + "</div>"
 
 
-def flow_html(r, cfg: CacheConfig) -> str:
-    if r is None:
-        steps = [("Address", "idle"), ("Split", "idle"), ("Select set", "idle"),
-                 (f"Compare {cfg.ways} tag(s)", "idle"), ("Result", "idle")]
-    else:
-        res = ("ok", "Hit") if r.hit else ("no", f"Miss ({r.miss_type})")
-        tail = []
-        if not r.hit:
-            if r.way is None:
-                tail = [("Write to memory", "")]
-            elif r.evicted_addr is not None:
-                tail = [(f"Evict way {r.way}", ""), ("Fill block", "")]
-            else:
-                tail = [(f"Fill way {r.way}", "")]
-        steps = [(f"{r.addr:#x}", ""), ("Split", ""), (f"Set {r.index}", ""),
-                 (f"Compare {cfg.ways} tag(s)", ""), (res[1], res[0])] + tail
-    return '<div class="flow">' + '<span class="ar">→</span>'.join(
-        f'<span class="st {c}">{t}</span>' for t, c in steps) + "</div>"
-
-
-def cache_grid_html(cache: Cache, last) -> tuple[str, str]:
-    cfg = cache.cfg
-    snap = cache.snapshot()
-    S = cfg.num_sets
-    focus = last.index if last else 0
-    if S <= 16:
-        rows, note = range(S), ""
-    else:
-        lo = max(0, min(focus - 7, S - 16))
-        rows, note = range(lo, lo + 16), f"Showing sets {lo}-{lo + 15} of {S}, around the last accessed set."
-    out = []
-    for i in rows:
-        cur = last is not None and i == last.index
-        cells = []
-        for w, line in enumerate(snap[i]):
-            cls = "cg"
-            if cur and last.way == w:
-                cls += " hit" if last.hit else " miss"
-            if line is None:
-                cells.append(f'<div class="{cls} empty"><div class="w"><span>way {w}</span></div>empty</div>')
-            else:
-                dirty = '<span class="dirty">dirty</span>' if line["dirty"] else ""
-                cells.append(f'<div class="{cls}"><div class="w"><span>way {w}</span>{dirty}</div>'
-                             f'tag {line["tag"]:#x}<br><span class="faint">blk {line["block_addr"]:#x}</span></div>')
-        out.append(f'<div class="cg-set{" cur" if cur else ""}"><div class="cg-lbl">set {i}</div>'
-                   f'<div class="cg-ways">{"".join(cells)}</div></div>')
-    return '<div class="cgwrap">' + "".join(out) + "</div>", note
-
-
 with tab_step:
     step_key = (astuple(cfg_a), trace_key)
     if ss.get("step_key") != step_key:
@@ -674,43 +650,26 @@ with tab_step:
         step_reset(cfg_a)
         if changed:
             st.toast("Settings changed - the step-by-step cache was reset.")
-    sc: Cache = ss.step_cache
-    last = ss.step_last
 
-    c1, c2, c3 = st.columns([3, 2, 1.3], vertical_alignment="bottom")
-    c1.text_input("Address (hex or decimal)", key="step_addr", placeholder="e.g. 0x1A2B")
-    c2.segmented_control("Operation", ["Read", "Write"], key="step_op")
-    c3.button("Access", type="primary", icon=":material/keyboard_return:", on_click=step_manual, width="stretch")
-    b1, b2, b3, b4 = st.columns(4)
-    b1.button("Next from trace", icon=":material/skip_next:", on_click=step_trace, args=(1, trace), width="stretch")
-    b2.button("Next 10", icon=":material/fast_forward:", on_click=step_trace, args=(10, trace), width="stretch")
-    b3.button("Next 100", icon=":material/double_arrow:", on_click=step_trace, args=(100, trace), width="stretch")
-    b4.button("Reset", icon=":material/restart_alt:", on_click=step_reset, args=(cfg_a,), width="stretch")
-    st.progress(min(ss.step_pos / max(len(trace), 1), 1.0),
-                text=f"Trace position {ss.step_pos:,} of {len(trace):,}")
+    c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+    with c1, st.form("step_form", border=False, enter_to_submit=True):
+        f1, f2, f3 = st.columns([2.2, 1.6, 1.2], vertical_alignment="bottom")
+        f1.text_input("Address (hex or decimal)", key="step_addr", placeholder="e.g. 0x1A2B")
+        f2.segmented_control("Operation", ["Read", "Write"], key="step_op")
+        f3.form_submit_button("Access", type="primary", icon=":material/keyboard_return:",
+                              on_click=step_manual, width="stretch")
+    b1, b2 = c2.columns(2)
+    b1.button("Next from trace", icon=":material/skip_next:", on_click=step_trace, args=(1, trace),
+              width="stretch", help=f"Access {ss.step_pos + 1:,} of {len(trace):,} in the current workload.")
+    b2.button("Reset", icon=":material/restart_alt:", on_click=step_reset, args=(cfg_a,), width="stretch",
+              help="Empty the cache and start the workload from the beginning.")
     if ss.step_error:
         st.warning(ss.step_error)
 
-    left, right = st.columns([1, 1], gap="large")
-    with left:
-        html(verdict_html(last, cfg_a))
-        html(f'<div class="lbl-sm">{icon("split", 14)}Address split</div>')
-        html(split_html(cfg_a, last.addr if last else 0))
-        html(f'<div class="lbl-sm">{icon("trend", 14)}Lookup</div>')
-        html(flow_html(last, cfg_a))
-        if sc.stats.accesses:
-            html(f'<div class="lbl-sm">{icon("bars", 14)}Running totals</div>')
-            html(kpi_html(sc, compact=True))
-    with right:
-        html(f'<div class="lbl-sm">{icon("grid", 14)}Cache contents</div>')
-        grid, note = cache_grid_html(sc, last)
-        if note:
-            st.caption(note)
-        html(grid)
+    sc: Cache = ss.step_cache
+    st.html(live_sim_html(sc, len(sc.log), ui_style.HEAT_SCALE, ui_style.LIGHT_HEAT_SCALE, mode="manual"),
+            unsafe_allow_javascript=True)
 
-    if sc.log:
-        with st.expander("History (last 50 accesses)", icon=":material/history:"):
-            st.dataframe(style_log(log_frame(sc, last=50).iloc[::-1]), width="stretch", hide_index=True)
 
 # ============================ Compare ======================================= #
 with tab_cmp:
@@ -749,16 +708,17 @@ with tab_cmp:
             same_scale = st.toggle("Same color scale", key="same_scale")
         za, zb = cache_a.heatmap(METRICS[cmp_metric]), cache_b.heatmap(METRICS[cmp_metric])
         zmax = max(int(za.max()), int(zb.max()), 1) if same_scale else None
-        h = int(min(max(150 + max(cfg_a.num_sets, cfg_b.num_sets) * 14, 320), 900))
-        ca, cb = st.columns(2, gap="large")
-        with ca:
-            html(f'<div class="rowlbl" style="--k:{CV_SERIES[0]}"><i></i>A <small>{cfg_a.num_sets} sets × '
-                 f'{cfg_a.ways} way{"s" if cfg_a.ways != 1 else ""}</small></div>')
-            plot(heatmap_figure(cache_a, cmp_metric, zmax, show_bars=False, height=h), key="cmp_a")
-        with cb:
-            html(f'<div class="rowlbl" style="--k:{CV_SERIES[1]}"><i></i>B <small>{cfg_b.num_sets} sets × '
-                 f'{cfg_b.ways} way{"s" if cfg_b.ways != 1 else ""}</small></div>')
-            plot(heatmap_figure(cache_b, cmp_metric, zmax, show_bars=False, height=h), key="cmp_b")
+        if same_scale:
+            html(heat_key_html(cmp_metric, zmax, bars=False))
+        for col, (lbl, c, cache_x, k) in zip(st.columns(2, gap="large"),
+                                             (("A", 0, cache_a, "cmp_a"), ("B", 1, cache_b, "cmp_b"))):
+            with col:
+                cx = cache_x.cfg
+                html(f'<div class="rowlbl" style="--k:{CV_SERIES[c]}"><i></i>{lbl} <small>{cx.num_sets} set'
+                     f'{"s" if cx.num_sets != 1 else ""} × {cx.ways} way{"s" if cx.ways != 1 else ""}</small></div>')
+                if not same_scale:
+                    html(heat_key_html(cmp_metric, heatmap_zmax(cache_x, cmp_metric), bars=False))
+                plot(heatmap_figure(cache_x, cmp_metric, zmax, show_bars=False), key=k)
 
         section("Hit rate over time", ic="trend", out=True)
         plot(hit_rate_figure([("A", cache_a), ("B", cache_b)]), key="cmp_rate")
