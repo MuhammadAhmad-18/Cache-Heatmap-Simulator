@@ -1,0 +1,1921 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cache Heatmap Simulator — CS-337 · HCI & Computer Graphics</title>
+  <!-- Google Fonts: Plus Jakarta Sans, Playfair Display, JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            espresso: {
+              950: '#120E0C',
+              900: '#1A1512',
+              850: '#1E1815',
+              800: '#221C18',
+              750: '#27201B',
+              700: '#2C241E',
+              600: '#362D27',
+              500: '#4A3E36',
+            },
+            alabaster: {
+              100: '#F5F1EA',
+              200: '#E8E1D5',
+              300: '#CFC7BA',
+              400: '#A69E92',
+              500: '#7D7469',
+            },
+            amberGold: {
+              300: '#F2D3A4',
+              400: '#EBC58E',
+              500: '#E5B87A',
+              600: '#C99856',
+              700: '#9E7338',
+            },
+            semantic: {
+              hit: '#6EE7B7',
+              compulsory: '#7DD3FC',
+              capacity: '#E5B87A',
+              conflict: '#F87171',
+            }
+          },
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          boxShadow: {
+            'card': '0 4px 20px -2px rgba(0, 0, 0, 0.45)',
+            'glow': '0 0 24px -4px rgba(229, 184, 122, 0.16)',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom minimalist dark espresso scrollbar & range inputs */
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background-color: #1A1512;
+      color: #F5F1EA;
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #1A1512;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #362D27;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #E5B87A;
+    }
+
+    /* Custom Precision Sliders */
+    input[type="range"].gold-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      background: #362D27;
+      border-radius: 9999px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].gold-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #E5B87A;
+      border: 2px solid #120E0C;
+      box-shadow: 0 0 0 2px rgba(229, 184, 122, 0.25);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    input[type="range"].gold-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      box-shadow: 0 0 0 4px rgba(229, 184, 122, 0.35);
+    }
+    input[type="range"].gold-slider::-moz-range-thumb {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #E5B87A;
+      border: 2px solid #120E0C;
+      cursor: pointer;
+    }
+
+    /* Subtle architectural dot grid background */
+    .bg-arch-grid {
+      background-image: radial-gradient(rgba(229, 184, 122, 0.055) 1px, transparent 1px);
+      background-size: 22px 22px;
+    }
+
+    /* Custom select dropdown chevron */
+    select.espresso-select {
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23E5B87A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.75rem center;
+      background-size: 14px;
+    }
+
+    /* Heatmap cell hover micro-interaction */
+    .hm-cell {
+      transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+    }
+    .hm-cell:hover {
+      transform: scale(1.06);
+      z-index: 20;
+      border-color: #E5B87A !important;
+      box-shadow: 0 0 12px rgba(229, 184, 122, 0.45);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-espresso-900 text-alabaster-100 bg-arch-grid selection:bg-amberGold-500 selection:text-espresso-950">
+
+  <!-- Floating Interactive Tooltip for Heatmap Cells -->
+  <div id="cellTooltip" class="fixed pointer-events-none z-50 hidden opacity-0 transition-opacity duration-100 bg-espresso-950/95 backdrop-blur-md border border-espresso-500 rounded-xl p-3.5 shadow-2xl min-w-[235px] text-xs">
+    <div class="flex items-center justify-between border-b border-espresso-600 pb-2 mb-2">
+      <span id="ttTitle" class="font-mono font-semibold text-amberGold-500">Set 0 · Way 0</span>
+      <span id="ttStatus" class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-espresso-800 text-alabaster-300 border border-espresso-600">VALID</span>
+    </div>
+    <div class="space-y-1.5 font-mono text-[11px]">
+      <div class="flex justify-between"><span class="text-alabaster-400">Resident Tag:</span><span id="ttTag" class="text-alabaster-100">0x000000</span></div>
+      <div class="flex justify-between"><span class="text-alabaster-400">Total Accesses:</span><span id="ttAccesses" class="text-alabaster-100 font-semibold">0</span></div>
+      <div class="flex justify-between"><span class="text-semantic-hit">Cache Hits:</span><span id="ttHits" class="text-semantic-hit">0</span></div>
+      <div class="flex justify-between"><span class="text-semantic-conflict">Cache Misses:</span><span id="ttMisses" class="text-semantic-conflict">0</span></div>
+      <div class="flex justify-between"><span class="text-amberGold-400">Line Evictions:</span><span id="ttEvictions" class="text-amberGold-400">0</span></div>
+    </div>
+  </div>
+
+  <!-- Custom Trace Modal -->
+  <div id="customTraceModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
+    <div class="bg-espresso-800 border border-espresso-600 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-espresso-600 pb-3">
+        <div>
+          <span class="font-mono text-[10px] uppercase tracking-widest text-amberGold-500">TRACE INPUT ENGINE</span>
+          <h3 class="font-serif text-lg font-semibold text-alabaster-100">Custom Memory Access Trace</h3>
+        </div>
+        <button id="closeCustomModalBtn" class="p-1.5 rounded-lg text-alabaster-400 hover:text-alabaster-100 hover:bg-espresso-700 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <p class="text-xs text-alabaster-400 leading-relaxed">
+        Enter comma, space, or newline-separated memory addresses in hex (<code class="text-amberGold-400 font-mono">0x0040</code>) or decimal (<code class="text-amberGold-400 font-mono">64</code>). Prefix with <code class="text-amberGold-400 font-mono">W:</code> for write operations (default is read <code class="text-amberGold-400 font-mono">R:</code>).
+      </p>
+      <textarea id="customTraceInput" rows="5" class="w-full rounded-xl bg-espresso-950 border border-espresso-600 focus:border-amberGold-500 focus:outline-none p-3 font-mono text-xs text-alabaster-100 leading-relaxed" placeholder="0x0000, 0x0010, 0x0020, W:0x0000, 0x0400, 0x0000"></textarea>
+      <div id="customTraceError" class="hidden text-xs text-semantic-conflict font-mono"></div>
+      <div class="flex items-center justify-between pt-2">
+        <button id="loadSampleCustomBtn" class="text-xs text-amberGold-500 hover:text-amberGold-300 font-medium transition">Load 2-way conflict sample</button>
+        <div class="flex items-center gap-2.5">
+          <button id="cancelCustomModalBtn" class="px-3.5 py-2 rounded-xl bg-espresso-700 hover:bg-espresso-600 text-xs font-medium text-alabaster-200 transition">Cancel</button>
+          <button id="applyCustomTraceBtn" class="px-4 py-2 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-espresso-950 text-xs font-semibold transition">Run Simulation</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Top Navigation Bar (Single Unified Mobile Brand Mark) -->
+  <div class="lg:hidden sticky top-0 z-40 flex items-center justify-between px-4 py-3 bg-espresso-800/95 backdrop-blur border-b border-espresso-600">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-espresso-950 border border-espresso-600 flex items-center justify-center shadow-sm">
+        <svg class="w-5 h-5" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M14 3.5L24.5 9L14 14.5L3.5 9L14 3.5Z" stroke="#E5B87A" stroke-width="1.6" fill="#E5B87A" fill-opacity="0.2" stroke-linejoin="round"/>
+          <path d="M3.5 14L14 19.5L24.5 14" stroke="#F5F1EA" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M3.5 19L14 24.5L24.5 19" stroke="#F5F1EA" stroke-width="1.5" stroke-opacity="0.55" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="14" cy="9" r="1.75" fill="#E5B87A"/>
+        </svg>
+      </div>
+      <div>
+        <div class="font-semibold text-sm text-alabaster-100 leading-tight">Cache Heatmap Simulator</div>
+        <div class="text-[11px] text-alabaster-400">CS-337 · HCI & Computer Graphics</div>
+      </div>
+    </div>
+    <button id="mobileMenuBtn" class="px-3 py-2 rounded-xl bg-espresso-700 border border-espresso-600 text-xs font-medium text-alabaster-100 hover:border-amberGold-500/50 transition flex items-center gap-1.5">
+      <svg class="w-4 h-4 text-amberGold-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
+      </svg>
+      Configure
+    </button>
+  </div>
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebarBackdrop" class="fixed inset-0 bg-black/65 backdrop-blur-xs z-40 hidden lg:hidden"></div>
+
+  <div class="flex min-h-screen">
+    <!-- LEFT CONFIGURATION SIDEBAR (296px fixed on desktop, collapsible) -->
+    <aside id="configSidebar" class="fixed lg:sticky top-0 left-0 z-50 h-screen w-[296px] shrink-0 bg-espresso-800 border-r border-espresso-600 flex flex-col justify-between overflow-y-auto transform -translate-x-full lg:translate-x-0 transition-all duration-200 ease-out">
+      <div>
+        <!-- SOLE ARCHITECTURAL BRAND LOCKUP (No duplicate logo anywhere else) -->
+        <div class="px-5 py-5 border-b border-espresso-600 flex items-center justify-between gap-2 bg-espresso-850/60">
+          <div class="flex items-center gap-3.5 min-w-0">
+            <!-- Custom Geometric Isometric 3-Tier Cache Emblem -->
+            <div class="w-10 h-10 rounded-xl bg-espresso-950 border border-espresso-600 flex items-center justify-center shadow-glow shrink-0 relative overflow-hidden">
+              <div class="absolute inset-0 bg-gradient-to-br from-amberGold-500/15 to-transparent"></div>
+              <svg class="w-6 h-6 relative z-10" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M14 3.5L24.5 9L14 14.5L3.5 9L14 3.5Z" stroke="#E5B87A" stroke-width="1.6" fill="#E5B87A" fill-opacity="0.22" stroke-linejoin="round"/>
+                <path d="M3.5 14L14 19.5L24.5 14" stroke="#F5F1EA" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M3.5 19L14 24.5L24.5 19" stroke="#F5F1EA" stroke-width="1.5" stroke-opacity="0.55" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="14" cy="9" r="1.75" fill="#E5B87A"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="font-semibold text-[14px] tracking-tight text-alabaster-100 leading-snug truncate">Cache Heatmap Simulator</div>
+              <div class="text-[10.5px] font-medium text-alabaster-400 tracking-wide truncate">CS-337 · HCI & Computer Graphics</div>
+            </div>
+          </div>
+          <!-- Collapse / Close Sidebar Button -->
+          <button id="closeSidebarBtn" title="Collapse sidebar" class="p-1.5 rounded-lg text-alabaster-400 hover:text-amberGold-500 hover:bg-espresso-700 transition shrink-0">
+            <svg class="w-4 h-4 hidden lg:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><polyline points="15 9 12 12 15 15"/>
+            </svg>
+            <svg class="w-4 h-4 lg:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 6L6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- CACHE A HARDWARE PARAMETERS -->
+        <div class="p-5 space-y-5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2 text-[11px] font-mono font-semibold uppercase tracking-[0.14em] text-alabaster-400">
+              <svg class="w-3.5 h-3.5 text-amberGold-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
+              </svg>
+              CACHE A GEOMETRY
+            </div>
+            <button id="resetCacheABtn" class="text-[11px] text-alabaster-400 hover:text-amberGold-500 transition font-medium">Reset</button>
+          </div>
+
+          <!-- Cache Size Slider -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <label for="cacheSizeSlider" class="text-alabaster-200 font-medium">Cache size</label>
+              <span id="cacheSizeLabel" class="font-mono font-semibold text-amberGold-500">1 KB</span>
+            </div>
+            <input id="cacheSizeSlider" type="range" min="0" max="5" step="1" value="2" class="gold-slider" />
+            <div class="flex justify-between font-mono text-[9.5px] text-alabaster-500">
+              <span>256 B</span><span>512 B</span><span>1 KB</span><span>2 KB</span><span>4 KB</span><span>8 KB</span>
+            </div>
+          </div>
+
+          <!-- Block Size Slider -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <label for="blockSizeSlider" class="text-alabaster-200 font-medium">Block size</label>
+              <span id="blockSizeLabel" class="font-mono font-semibold text-amberGold-500">16 B</span>
+            </div>
+            <input id="blockSizeSlider" type="range" min="0" max="3" step="1" value="1" class="gold-slider" />
+            <div class="flex justify-between font-mono text-[9.5px] text-alabaster-500">
+              <span>8 B</span><span>16 B</span><span>32 B</span><span>64 B</span>
+            </div>
+          </div>
+
+          <!-- Associativity Dropdown -->
+          <div class="space-y-1.5">
+            <label for="associativitySelect" class="block text-xs text-alabaster-200 font-medium">Associativity</label>
+            <select id="associativitySelect" class="espresso-select w-full rounded-xl bg-espresso-900 border border-espresso-600 focus:border-amberGold-500 focus:outline-none px-3 py-2 text-xs text-alabaster-100 font-medium transition">
+              <option value="1" selected>Direct-mapped (1-way)</option>
+              <option value="2">2-way set associative</option>
+              <option value="4">4-way set associative</option>
+              <option value="8">8-way set associative</option>
+              <option value="full">Fully associative</option>
+            </select>
+          </div>
+
+          <!-- Replacement Policy Dropdown -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <label for="replacementSelect" class="text-xs text-alabaster-200 font-medium">Replacement policy</label>
+              <span title="LRU evicts the least-recently used line; FIFO evicts the oldest loaded line; Random selects an arbitrary way." class="cursor-help text-alabaster-400 hover:text-amberGold-500 transition">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              </span>
+            </div>
+            <select id="replacementSelect" class="espresso-select w-full rounded-xl bg-espresso-900 border border-espresso-600 focus:border-amberGold-500 focus:outline-none px-3 py-2 text-xs text-alabaster-100 font-medium transition">
+              <option value="LRU" selected>LRU (Least Recently Used)</option>
+              <option value="FIFO">FIFO (First-In, First-Out)</option>
+              <option value="Random">Random Replacement</option>
+            </select>
+          </div>
+
+          <!-- Write Hit Policy -->
+          <div class="space-y-2 pt-1">
+            <div class="text-xs text-alabaster-200 font-medium">On a write hit</div>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="cursor-pointer flex items-center gap-2 px-2.5 py-2 rounded-xl bg-espresso-900 border border-espresso-600 has-[:checked]:border-amberGold-500/70 has-[:checked]:bg-espresso-750 transition text-[11px]">
+                <input type="radio" name="writeHitPolicy" value="write-back" checked class="accent-[#E5B87A]" />
+                <span class="text-alabaster-100">Write-back</span>
+              </label>
+              <label class="cursor-pointer flex items-center gap-2 px-2.5 py-2 rounded-xl bg-espresso-900 border border-espresso-600 has-[:checked]:border-amberGold-500/70 has-[:checked]:bg-espresso-750 transition text-[11px]">
+                <input type="radio" name="writeHitPolicy" value="write-through" class="accent-[#E5B87A]" />
+                <span class="text-alabaster-100">Write-through</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Write Miss Policy -->
+          <div class="space-y-2">
+            <div class="text-xs text-alabaster-200 font-medium">On a write miss</div>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="cursor-pointer flex items-center gap-2 px-2.5 py-2 rounded-xl bg-espresso-900 border border-espresso-600 has-[:checked]:border-amberGold-500/70 has-[:checked]:bg-espresso-750 transition text-[11px]">
+                <input type="radio" name="writeMissPolicy" value="write-allocate" checked class="accent-[#E5B87A]" />
+                <span class="text-alabaster-100">Write-allocate</span>
+              </label>
+              <label class="cursor-pointer flex items-center gap-2 px-2.5 py-2 rounded-xl bg-espresso-900 border border-espresso-600 has-[:checked]:border-amberGold-500/70 has-[:checked]:bg-espresso-750 transition text-[11px]">
+                <input type="radio" name="writeMissPolicy" value="no-write-allocate" class="accent-[#E5B87A]" />
+                <span class="text-alabaster-100">No-allocate</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- TIMING & ADDRESS BIT DECOMPOSITION -->
+          <div class="pt-4 border-t border-espresso-600 space-y-3">
+            <button id="toggleTimingBtn" class="w-full flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-[0.14em] text-alabaster-400 hover:text-amberGold-500 transition">
+              <span>TIMING & ADDRESS</span>
+              <svg id="timingChevron" class="w-3.5 h-3.5 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="timingSection" class="space-y-3">
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label for="hitLatencyInput" class="block text-[11px] text-alabaster-400 mb-1">Hit latency (cyc)</label>
+                  <input id="hitLatencyInput" type="number" min="1" max="20" value="1" class="w-full rounded-xl bg-espresso-900 border border-espresso-600 focus:border-amberGold-500 focus:outline-none px-2.5 py-1.5 font-mono text-xs text-alabaster-100" />
+                </div>
+                <div>
+                  <label for="missPenaltyInput" class="block text-[11px] text-alabaster-400 mb-1">Miss penalty (cyc)</label>
+                  <input id="missPenaltyInput" type="number" min="10" max="500" step="5" value="100" class="w-full rounded-xl bg-espresso-900 border border-espresso-600 focus:border-amberGold-500 focus:outline-none px-2.5 py-1.5 font-mono text-xs text-alabaster-100" />
+                </div>
+              </div>
+
+              <!-- 32-Bit Address Bitfield Bar -->
+              <div class="p-3 rounded-xl bg-espresso-900 border border-espresso-600 space-y-2">
+                <div class="flex items-center justify-between text-[10.5px] font-mono">
+                  <span class="text-alabaster-400">32-BIT ADDRESS SPLIT</span>
+                  <span id="setsWaysBadge" class="text-amberGold-500">64 sets × 1 way</span>
+                </div>
+                <div class="h-2.5 w-full rounded-full overflow-hidden flex bg-espresso-950">
+                  <div id="barTagBits" style="width: 68.75%" class="bg-semantic-compulsory transition-all duration-200" title="Tag bits"></div>
+                  <div id="barIndexBits" style="width: 18.75%" class="bg-amberGold-500 transition-all duration-200" title="Index bits"></div>
+                  <div id="barOffsetBits" style="width: 12.5%" class="bg-semantic-hit transition-all duration-200" title="Offset bits"></div>
+                </div>
+                <div class="flex justify-between font-mono text-[10px]">
+                  <span class="text-semantic-compulsory">Tag: <strong id="tagBitsCount">22</strong>b</span>
+                  <span class="text-amberGold-500">Idx: <strong id="indexBitsCount">6</strong>b</span>
+                  <span class="text-semantic-hit">Off: <strong id="offsetBitsCount">4</strong>b</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sidebar Footer -->
+      <div class="px-5 py-3.5 border-t border-espresso-600 bg-espresso-850/50 text-[10.5px] font-mono text-alabaster-500 flex items-center justify-between">
+        <span>3C MODEL ENGINE</span>
+        <span class="text-amberGold-500/80">v2.4 · DETERMINISTIC</span>
+      </div>
+    </aside>
+
+    <!-- MAIN WORKSPACE AREA -->
+    <main class="flex-1 min-w-0 px-4 sm:px-7 lg:px-10 py-6 lg:py-8 max-w-[1460px] mx-auto space-y-6">
+
+      <!-- TOP EDITORIAL HERO HEADER (Strictly NO duplicate logo icon) -->
+      <header class="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-6 border-b border-espresso-600">
+        <div class="flex items-start gap-3.5">
+          <!-- Expand Sidebar Trigger (Visible on desktop when sidebar is collapsed) -->
+          <button id="expandSidebarBtn" title="Expand configuration sidebar" class="hidden mt-1 p-2 rounded-xl bg-espresso-800 border border-espresso-600 text-alabaster-300 hover:text-amberGold-500 hover:border-amberGold-500/50 transition shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><polyline points="13 9 16 12 13 15"/>
+            </svg>
+          </button>
+          <div>
+            <div class="flex items-center gap-2 mb-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-amberGold-500"></span>
+              <span class="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-amberGold-500">
+                HARDWARE MEMORY PROFILER
+              </span>
+            </div>
+            <h1 class="font-serif text-2xl sm:text-[32px] font-semibold tracking-tight text-alabaster-100 leading-tight">
+              Cache Heatmap Simulator
+            </h1>
+            <p class="text-xs sm:text-sm text-alabaster-400 mt-1.5 max-w-2xl">
+              Architectural visualization of memory access locality, set contention, and miss taxonomy.
+            </p>
+          </div>
+        </div>
+
+        <!-- Monospace Executive Summary Badge -->
+        <div class="px-4 py-3 rounded-xl bg-espresso-800 border border-espresso-600 font-mono text-[11px] leading-relaxed text-alabaster-300 xl:text-right shrink-0 shadow-card">
+          <div><strong id="headerGeomPrimary" class="text-alabaster-100 font-semibold">Direct-mapped</strong> · <span id="headerGeomSize">1 KB · 16 B blocks · 64 × 1</span></div>
+          <div id="headerPolicyLine" class="text-alabaster-400">LRU · write-back / write-allocate</div>
+          <div><strong id="headerWorkloadName" class="text-amberGold-500 font-semibold">Thrashing (strided)</strong> · <span id="headerAccessCount">1,024 accesses</span></div>
+        </div>
+      </header>
+
+      <!-- WORKLOAD PRESETS BAR ('EXAMPLES') -->
+      <section class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2 text-[11px] font-mono font-semibold uppercase tracking-[0.14em] text-alabaster-400">
+            <svg class="w-3.5 h-3.5 text-amberGold-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
+            </svg>
+            EXAMPLES & WORKLOAD TRACES
+          </div>
+          <span id="workloadDescHint" class="hidden sm:inline text-xs text-alabaster-400">64-byte stride maps repeatedly onto 16 colliding sets</span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <!-- Preset 1: Thrashing -->
+          <button data-preset="thrashing" class="preset-btn active group flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-espresso-800 border border-amberGold-500 text-xs font-medium text-alabaster-100 shadow-glow transition">
+            <svg class="w-3.5 h-3.5 text-amberGold-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>Thrashing</span>
+          </button>
+          <!-- Preset 2: Matrix multiply -->
+          <button data-preset="matmul" class="preset-btn group flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-espresso-800 border border-espresso-600 hover:border-espresso-500 text-xs font-medium text-alabaster-300 hover:text-alabaster-100 transition">
+            <svg class="w-3.5 h-3.5 text-alabaster-400 group-hover:text-amberGold-500 shrink-0 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            <span>Matrix multiply</span>
+          </button>
+          <!-- Preset 3: Fits in cache -->
+          <button data-preset="fits" class="preset-btn group flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-espresso-800 border border-espresso-600 hover:border-espresso-500 text-xs font-medium text-alabaster-300 hover:text-alabaster-100 transition">
+            <svg class="w-3.5 h-3.5 text-alabaster-400 group-hover:text-amberGold-500 shrink-0 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            <span>Fits in cache</span>
+          </button>
+          <!-- Preset 4: LRU cliff -->
+          <button data-preset="lru_cliff" class="preset-btn group flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-espresso-800 border border-espresso-600 hover:border-espresso-500 text-xs font-medium text-alabaster-300 hover:text-alabaster-100 transition">
+            <svg class="w-3.5 h-3.5 text-alabaster-400 group-hover:text-amberGold-500 shrink-0 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/><polyline points="17 18 23 18 23 12"/></svg>
+            <span>LRU cliff</span>
+          </button>
+          <!-- Preset 5: Random access -->
+          <button data-preset="random" class="preset-btn group flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-espresso-800 border border-espresso-600 hover:border-espresso-500 text-xs font-medium text-alabaster-300 hover:text-alabaster-100 transition">
+            <svg class="w-3.5 h-3.5 text-alabaster-400 group-hover:text-amberGold-500 shrink-0 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+            <span>Random access</span>
+          </button>
+          <!-- Preset 6: Custom trace modal trigger -->
+          <button id="openCustomModalBtn" class="preset-btn group flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-espresso-850 border border-dashed border-espresso-500 hover:border-amberGold-500 text-xs font-medium text-amberGold-400 hover:text-amberGold-300 transition">
+            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <span>Custom trace</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- PRIMARY NAVIGATION TABS -->
+      <nav class="flex items-center gap-6 border-b border-espresso-600 overflow-x-auto">
+        <button data-tab="heatmap" class="main-tab active flex items-center gap-2 pb-3 border-b-2 border-amberGold-500 text-xs sm:text-sm font-semibold text-amberGold-500 whitespace-nowrap transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          Heatmap
+        </button>
+        <button data-tab="step" class="main-tab flex items-center gap-2 pb-3 border-b-2 border-transparent text-xs sm:text-sm font-medium text-alabaster-400 hover:text-alabaster-100 whitespace-nowrap transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+          Step-by-step
+        </button>
+        <button data-tab="compare" class="main-tab flex items-center gap-2 pb-3 border-b-2 border-transparent text-xs sm:text-sm font-medium text-alabaster-400 hover:text-alabaster-100 whitespace-nowrap transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          Compare
+        </button>
+        <button data-tab="docs" class="main-tab flex items-center gap-2 pb-3 border-b-2 border-transparent text-xs sm:text-sm font-medium text-alabaster-400 hover:text-alabaster-100 whitespace-nowrap transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          How it works
+        </button>
+      </nav>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 1: HEATMAP (Default Active View)                                  -->
+      <!-- ===================================================================== -->
+      <div id="tab-heatmap" class="tab-panel space-y-6">
+        <!-- 5 KPI METRIC CARDS -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          <!-- KPI 1: HIT RATE -->
+          <div class="p-4 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card flex flex-col justify-between space-y-3">
+            <div class="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-alabaster-400">HIT RATE</div>
+            <div id="kpiHitRate" class="font-mono text-2xl sm:text-[26px] font-bold text-alabaster-100 tracking-tight">0.0%</div>
+            <div class="space-y-1.5">
+              <div class="h-1.5 w-full rounded-full bg-espresso-950 overflow-hidden">
+                <div id="kpiHitBar" style="width: 0%" class="h-full bg-semantic-hit rounded-full transition-all duration-300"></div>
+              </div>
+              <div id="kpiHitSub" class="font-mono text-[11px] text-alabaster-400">0 of 1,024 accesses</div>
+            </div>
+          </div>
+
+          <!-- KPI 2: MISS RATE & 3C BREAKDOWN -->
+          <div class="p-4 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card flex flex-col justify-between space-y-3">
+            <div class="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-alabaster-400">MISS RATE</div>
+            <div id="kpiMissRate" class="font-mono text-2xl sm:text-[26px] font-bold text-alabaster-100 tracking-tight">100.0%</div>
+            <div class="space-y-2">
+              <div class="h-1.5 w-full rounded-full bg-espresso-950 overflow-hidden flex">
+                <div id="kpiBarCompulsory" style="width: 25%" class="h-full bg-semantic-compulsory transition-all duration-300"></div>
+                <div id="kpiBarCapacity" style="width: 75%" class="h-full bg-semantic-capacity transition-all duration-300"></div>
+                <div id="kpiBarConflict" style="width: 0%" class="h-full bg-semantic-conflict transition-all duration-300"></div>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[10.5px]">
+                <span class="flex items-center gap-1 text-alabaster-300"><span class="w-1.5 h-1.5 rounded-full bg-semantic-compulsory"></span>comp <strong id="kpiCompCount" class="text-alabaster-100">256</strong></span>
+                <span class="flex items-center gap-1 text-alabaster-300"><span class="w-1.5 h-1.5 rounded-full bg-semantic-capacity"></span>cap <strong id="kpiCapCount" class="text-alabaster-100">768</strong></span>
+                <span class="flex items-center gap-1 text-alabaster-300"><span class="w-1.5 h-1.5 rounded-full bg-semantic-conflict"></span>conf <strong id="kpiConfCount" class="text-alabaster-100">0</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI 3: AMAT -->
+          <div class="p-4 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card flex flex-col justify-between space-y-3">
+            <div class="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-alabaster-400">AMAT</div>
+            <div class="flex items-baseline gap-1.5">
+              <span id="kpiAmat" class="font-mono text-2xl sm:text-[26px] font-bold text-amberGold-500 tracking-tight">101.0</span>
+              <span class="font-mono text-xs text-alabaster-400">cycles</span>
+            </div>
+            <div id="kpiAmatFormula" class="font-mono text-[11px] text-alabaster-400 pt-1">1 + 100.0% × 100</div>
+          </div>
+
+          <!-- KPI 4: EVICTIONS -->
+          <div class="p-4 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card flex flex-col justify-between space-y-3">
+            <div class="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-alabaster-400">EVICTIONS</div>
+            <div id="kpiEvictions" class="font-mono text-2xl sm:text-[26px] font-bold text-alabaster-100 tracking-tight">1,008</div>
+            <div id="kpiWriteBacks" class="font-mono text-[11px] text-alabaster-400 pt-1">0 write-backs</div>
+          </div>
+
+          <!-- KPI 5: BLOCKS FETCHED -->
+          <div class="p-4 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card flex flex-col justify-between space-y-3">
+            <div class="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-alabaster-400">BLOCKS FETCHED</div>
+            <div id="kpiBlocksFetched" class="font-mono text-2xl sm:text-[26px] font-bold text-alabaster-100 tracking-tight">1,024</div>
+            <div id="kpiReadWriteSplit" class="font-mono text-[11px] text-alabaster-400 pt-1">1,024 reads · 0 writes</div>
+          </div>
+        </div>
+
+        <!-- HEATMAP & FINDINGS GRID -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <!-- Left 8 Cols: Heatmap Matrix + Per-Set Hit/Miss Distribution -->
+          <div class="xl:col-span-8 p-5 sm:p-6 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <svg class="w-4 h-4 text-amberGold-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                  <h2 class="font-serif text-lg font-semibold text-alabaster-100">Where did the accesses go?</h2>
+                </div>
+                <p class="text-xs text-alabaster-400 mt-0.5">Rows are sets, columns are ways; each cell is one cache line. Hover any cell for line telemetry.</p>
+              </div>
+
+              <!-- Metric Mode Filter Pills -->
+              <div class="inline-flex rounded-xl bg-espresso-900 p-1 border border-espresso-600 self-start">
+                <button data-metric="accesses" class="hm-filter-btn active px-3 py-1.5 rounded-lg bg-espresso-700 text-amberGold-500 border border-amberGold-500/40 text-xs font-medium transition">Accesses</button>
+                <button data-metric="hits" class="hm-filter-btn px-3 py-1.5 rounded-lg text-alabaster-400 hover:text-alabaster-100 text-xs font-medium transition">Hits</button>
+                <button data-metric="misses" class="hm-filter-btn px-3 py-1.5 rounded-lg text-alabaster-400 hover:text-alabaster-100 text-xs font-medium transition">Misses</button>
+                <button data-metric="evictions" class="hm-filter-btn px-3 py-1.5 rounded-lg text-alabaster-400 hover:text-alabaster-100 text-xs font-medium transition">Evictions</button>
+              </div>
+            </div>
+
+            <!-- Legend Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-3 py-2.5 px-3.5 rounded-xl bg-espresso-900/80 border border-espresso-600/80 text-[11px]">
+              <div class="flex items-center gap-2">
+                <span class="text-alabaster-400 font-mono">INTENSITY:</span>
+                <span class="w-3.5 h-3.5 rounded bg-espresso-950 border border-espresso-600" title="0"></span>
+                <span class="w-3.5 h-3.5 rounded bg-amberGold-700/40" title="Low"></span>
+                <span class="w-3.5 h-3.5 rounded bg-amberGold-600/70" title="Medium"></span>
+                <span class="w-3.5 h-3.5 rounded bg-amberGold-500" title="High"></span>
+                <span class="text-alabaster-500 font-mono ml-1" id="heatmapScaleMax">Max: 64</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-3.5 font-mono text-[11px]">
+                <span class="flex items-center gap-1.5 text-alabaster-300"><span class="w-2.5 h-2.5 rounded-xs bg-semantic-hit"></span>Hits</span>
+                <span class="flex items-center gap-1.5 text-alabaster-300"><span class="w-2.5 h-2.5 rounded-xs bg-semantic-compulsory"></span>Compulsory</span>
+                <span class="flex items-center gap-1.5 text-alabaster-300"><span class="w-2.5 h-2.5 rounded-xs bg-semantic-capacity"></span>Capacity</span>
+                <span class="flex items-center gap-1.5 text-alabaster-300"><span class="w-2.5 h-2.5 rounded-xs bg-semantic-conflict"></span>Conflict</span>
+              </div>
+            </div>
+
+            <!-- Column Headers for Heatmap + Per-Set Stacked Bars -->
+            <div class="grid grid-cols-12 gap-4 items-center font-mono text-[11px] text-alabaster-400 px-1">
+              <div class="col-span-5 sm:col-span-5 flex items-center justify-between">
+                <span>Set × Way matrix</span>
+                <span id="wayColumnHint" class="text-alabaster-500">Way 0</span>
+              </div>
+              <div class="col-span-7 sm:col-span-7 flex items-center justify-between">
+                <span>Per-set hits and misses</span>
+                <span id="setCountHint" class="text-alabaster-500">64 sets</span>
+              </div>
+            </div>
+
+            <!-- Scrollable Set Rows Container -->
+            <div id="heatmapContainer" class="max-h-[460px] overflow-y-auto pr-1.5 space-y-1.5">
+              <!-- Dynamically rendered rows -->
+            </div>
+          </div>
+
+          <!-- Right 4 Cols: Automated Architectural Findings -->
+          <div class="xl:col-span-4 p-5 sm:p-6 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card space-y-4">
+            <div class="flex items-center justify-between border-b border-espresso-600 pb-3">
+              <div class="flex items-center gap-2">
+                <svg class="w-4 h-4 text-amberGold-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-alabaster-200">ARCHITECTURAL FINDINGS</h2>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-espresso-900 border border-espresso-600 text-amberGold-500">AUTO-DIAGNOSIS</span>
+            </div>
+
+            <div id="findingsList" class="space-y-4">
+              <!-- Dynamically injected diagnostic cards -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 2: STEP-BY-STEP TRACE DEBUGGER                                    -->
+      <!-- ===================================================================== -->
+      <div id="tab-step" class="tab-panel hidden space-y-6">
+        <div class="p-5 sm:p-6 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card space-y-5">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-espresso-600 pb-4">
+            <div>
+              <span class="font-mono text-[10px] uppercase tracking-[0.14em] text-amberGold-500">CYCLE-ACCURATE INSPECTOR</span>
+              <h2 class="font-serif text-xl font-semibold text-alabaster-100">Step-by-Step Memory Access Playback</h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="stepResetBtn" class="px-3 py-2 rounded-xl bg-espresso-900 border border-espresso-600 hover:border-amberGold-500 text-xs font-mono text-alabaster-200 transition">Reset</button>
+              <button id="stepBackBtn" class="px-3 py-2 rounded-xl bg-espresso-900 border border-espresso-600 hover:border-amberGold-500 text-xs font-mono text-alabaster-200 transition">← Prev</button>
+              <button id="stepPlayBtn" class="px-4 py-2 rounded-xl bg-amberGold-500 hover:bg-amberGold-400 text-espresso-950 text-xs font-semibold transition flex items-center gap-1.5">
+                <span id="stepPlayLabel">▶ Auto Play</span>
+              </button>
+              <button id="stepForwardBtn" class="px-3 py-2 rounded-xl bg-espresso-900 border border-espresso-600 hover:border-amberGold-500 text-xs font-mono text-alabaster-200 transition">Next →</button>
+            </div>
+          </div>
+
+          <!-- Current Instruction Address Decoder -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="p-4 rounded-xl bg-espresso-900 border border-espresso-600 space-y-2">
+              <div class="flex justify-between font-mono text-[11px] text-alabaster-400">
+                <span>TRACE STEP</span>
+                <span id="stepCounterBadge" class="text-amberGold-500 font-semibold">Step 1 / 1024</span>
+              </div>
+              <div class="flex items-baseline justify-between">
+                <span id="stepAddrHex" class="font-mono text-xl font-bold text-alabaster-100">0x00000000</span>
+                <span id="stepOpBadge" class="font-mono text-xs px-2 py-0.5 rounded bg-espresso-800 border border-espresso-600 text-amberGold-400">READ</span>
+              </div>
+              <div id="stepVerdictBanner" class="font-mono text-xs px-3 py-1.5 rounded-lg bg-semantic-compulsory/15 border border-semantic-compulsory/40 text-semantic-compulsory">
+                COMPULSORY MISS · Cold block fetch
+              </div>
+            </div>
+
+            <div class="lg:col-span-2 p-4 rounded-xl bg-espresso-900 border border-espresso-600 space-y-2.5">
+              <div class="font-mono text-[11px] text-alabaster-400">32-BIT HARDWARE ADDRESS DECOMPOSITION</div>
+              <div class="grid grid-cols-3 gap-2 font-mono text-center">
+                <div class="p-2.5 rounded-lg bg-espresso-950 border border-semantic-compulsory/40">
+                  <div class="text-[10px] text-semantic-compulsory uppercase">Tag (<span id="stepTagLen">22</span>b)</div>
+                  <div id="stepTagVal" class="text-sm font-semibold text-alabaster-100 mt-0.5">0x000000</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-espresso-950 border border-amberGold-500/40">
+                  <div class="text-[10px] text-amberGold-500 uppercase">Set Index (<span id="stepIdxLen">6</span>b)</div>
+                  <div id="stepIdxVal" class="text-sm font-semibold text-alabaster-100 mt-0.5">Set 0</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-espresso-950 border border-semantic-hit/40">
+                  <div class="text-[10px] text-semantic-hit uppercase">Block Offset (<span id="stepOffLen">4</span>b)</div>
+                  <div id="stepOffVal" class="text-sm font-semibold text-alabaster-100 mt-0.5">+0 B</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Target Set Ways Inspection -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="font-mono text-xs font-semibold uppercase tracking-wider text-alabaster-300" id="stepTargetSetHeader">TARGET SET 0 CONTENTS</h3>
+              <span class="font-mono text-[11px] text-alabaster-400">Highlighted way indicates active lookup / placement</span>
+            </div>
+            <div id="stepWaysGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <!-- Dynamically rendered ways for current step -->
+            </div>
+          </div>
+
+          <!-- Recent Event Log -->
+          <div class="space-y-2">
+            <div class="font-mono text-[11px] uppercase tracking-wider text-alabaster-400">EXECUTION STREAM LOG (LAST 12 EVENTS)</div>
+            <div id="stepEventLog" class="max-h-48 overflow-y-auto rounded-xl bg-espresso-950 border border-espresso-600 p-3 font-mono text-xs space-y-1.5">
+              <!-- Dynamically populated log -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 3: COMPARE (CACHE A vs CACHE B)                                   -->
+      <!-- ===================================================================== -->
+      <div id="tab-compare" class="tab-panel hidden space-y-6">
+        <div class="p-5 sm:p-6 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card space-y-5">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-espresso-600 pb-4">
+            <div>
+              <span class="font-mono text-[10px] uppercase tracking-[0.14em] text-amberGold-500">ARCHITECTURAL A/B BENCHMARK</span>
+              <h2 class="font-serif text-xl font-semibold text-alabaster-100">Cache A (Baseline) vs. Cache B (Candidate)</h2>
+              <p class="text-xs text-alabaster-400 mt-0.5">Configure Cache B below to evaluate associativity, capacity, or block-size improvements on the identical workload trace.</p>
+            </div>
+            <!-- Cache B Inline Controls -->
+            <div class="flex flex-wrap items-center gap-2.5 bg-espresso-900 p-3 rounded-xl border border-espresso-600">
+              <div>
+                <label class="block font-mono text-[10px] text-alabaster-400 mb-1">CACHE B SIZE</label>
+                <select id="cacheBSizeSelect" class="espresso-select rounded-lg bg-espresso-800 border border-espresso-600 px-2.5 py-1.5 text-xs font-mono text-amberGold-400">
+                  <option value="256">256 B</option>
+                  <option value="512">512 B</option>
+                  <option value="1024" selected>1 KB</option>
+                  <option value="2048">2 KB</option>
+                  <option value="4096">4 KB</option>
+                  <option value="8192">8 KB</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-alabaster-400 mb-1">BLOCK SIZE</label>
+                <select id="cacheBBlockSelect" class="espresso-select rounded-lg bg-espresso-800 border border-espresso-600 px-2.5 py-1.5 text-xs font-mono text-amberGold-400">
+                  <option value="8">8 B</option>
+                  <option value="16" selected>16 B</option>
+                  <option value="32">32 B</option>
+                  <option value="64">64 B</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-alabaster-400 mb-1">ASSOCIATIVITY</label>
+                <select id="cacheBAssocSelect" class="espresso-select rounded-lg bg-espresso-800 border border-espresso-600 px-2.5 py-1.5 text-xs font-mono text-amberGold-400">
+                  <option value="1">1-way (Direct)</option>
+                  <option value="2">2-way</option>
+                  <option value="4" selected>4-way</option>
+                  <option value="8">8-way</option>
+                  <option value="full">Fully assoc</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-alabaster-400 mb-1">POLICY</label>
+                <select id="cacheBPolicySelect" class="espresso-select rounded-lg bg-espresso-800 border border-espresso-600 px-2.5 py-1.5 text-xs font-mono text-amberGold-400">
+                  <option value="LRU" selected>LRU</option>
+                  <option value="FIFO">FIFO</option>
+                  <option value="Random">Random</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Comparison Delta Cards -->
+          <div id="compareSummaryGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <!-- Dynamically populated comparison cards -->
+          </div>
+        </div>
+      </div>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 4: HOW IT WORKS (ARCHITECTURAL REFERENCE)                         -->
+      <!-- ===================================================================== -->
+      <div id="tab-docs" class="tab-panel hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="p-6 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card space-y-3">
+            <span class="font-mono text-[10px] uppercase tracking-[0.14em] text-amberGold-500">HILL'S 3C MISS TAXONOMY</span>
+            <h3 class="font-serif text-xl font-semibold text-alabaster-100">Compulsory, Capacity & Conflict Misses</h3>
+            <p class="text-xs text-alabaster-300 leading-relaxed">
+              Every cache miss falls into one of three exact architectural categories determined by comparing your configured cache against an infinite cache and a fully-associative cache of equal capacity:
+            </p>
+            <ul class="space-y-2.5 pt-2 text-xs">
+              <li class="p-3 rounded-xl bg-espresso-900 border border-espresso-600">
+                <strong class="text-semantic-compulsory font-mono">1. Compulsory (Cold) Misses:</strong> First-ever reference to a memory block. Even an infinite cache incurs these misses. Reduced by increasing block size (spatial prefetching).
+              </li>
+              <li class="p-3 rounded-xl bg-espresso-900 border border-espresso-600">
+                <strong class="text-semantic-capacity font-mono">2. Capacity Misses:</strong> Occur when the active working set exceeds total cache capacity, forcing eviction even under optimal fully-associative LRU placement.
+              </li>
+              <li class="p-3 rounded-xl bg-espresso-900 border border-espresso-600">
+                <strong class="text-semantic-conflict font-mono">3. Conflict Misses:</strong> Occur in direct-mapped or set-associative caches when multiple blocks map to the same set index despite free capacity existing elsewhere in the cache.
+              </li>
+            </ul>
+          </div>
+
+          <div class="p-6 rounded-2xl bg-espresso-800 border border-espresso-600 shadow-card space-y-3">
+            <span class="font-mono text-[10px] uppercase tracking-[0.14em] text-amberGold-500">PERFORMANCE MODEL</span>
+            <h3 class="font-serif text-xl font-semibold text-alabaster-100">Average Memory Access Time (AMAT)</h3>
+            <p class="text-xs text-alabaster-300 leading-relaxed">
+              AMAT quantifies the average latency experienced by the CPU per memory instruction, combining L1 hit latency with the miss rate and lower-level memory penalty:
+            </p>
+            <div class="p-4 rounded-xl bg-espresso-950 border border-amberGold-500/30 font-mono text-sm text-center text-amberGold-400">
+              AMAT = Hit Latency + (Miss Rate × Miss Penalty)
+            </div>
+            <div class="p-3.5 rounded-xl bg-espresso-900 border border-espresso-600 space-y-1.5 text-xs text-alabaster-300">
+              <div class="font-mono text-[11px] text-amberGold-500">ACTIVE HARDWARE EQUATION:</div>
+              <p id="docsLiveEquation" class="font-mono text-xs text-alabaster-100">AMAT = 1 + (1.000 × 100) = 101.0 cycles</p>
+              <p class="text-[11px] text-alabaster-400 pt-1">
+                Notice how power-of-two array strides (e.g., 64 B or 256 B) align with the low-order set index bits, clustering all accesses into a tiny fraction of sets and triggering severe conflict thrashing.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. ARCHITECTURAL STATE & CONSTANTS
+      // =========================================================================
+      const CACHE_SIZES = [256, 512, 1024, 2048, 4096, 8192];
+      const BLOCK_SIZES = [8, 16, 32, 64];
+
+      const state = {
+        cacheA: {
+          cacheSize: 1024,
+          blockSize: 16,
+          associativity: 1, // numeric or 'full'
+          replacement: 'LRU',
+          writeHit: 'write-back',
+          writeMiss: 'write-allocate',
+          hitLatency: 1,
+          missPenalty: 100
+        },
+        cacheB: {
+          cacheSize: 1024,
+          blockSize: 16,
+          associativity: 4,
+          replacement: 'LRU',
+          writeHit: 'write-back',
+          writeMiss: 'write-allocate',
+          hitLatency: 1,
+          missPenalty: 100
+        },
+        preset: 'thrashing',
+        customTrace: [],
+        heatmapMetric: 'accesses',
+        activeTab: 'heatmap',
+        stepIndex: 0,
+        isPlaying: false,
+        playTimer: null,
+        lastResultA: null,
+        lastResultB: null
+      };
+
+      // =========================================================================
+      // 2. WORKLOAD TRACE GENERATORS (1,024 DETERMINISTIC ACCESSES)
+      // =========================================================================
+      function generateTrace(presetKey) {
+        const trace = [];
+        const N = 1024;
+
+        if (presetKey === 'custom' && state.customTrace.length > 0) {
+          return state.customTrace;
+        }
+
+        if (presetKey === 'thrashing') {
+          // Strided access (64B stride across 16KB span) -> hits only 16 sets out of 64, causing heavy thrashing
+          for (let i = 0; i < N; i++) {
+            const addr = ((i % 64) * 64) + (Math.floor(i / 64) * 1024);
+            trace.push({ addr: addr >>> 0, op: 'R' });
+          }
+        } else if (presetKey === 'matmul') {
+          // Tiled 16x16 matrix multiply with row-major reads and periodic writes
+          const baseA = 0x0000;
+          const baseB = 0x1000;
+          const baseC = 0x2000;
+          let count = 0;
+          for (let i = 0; i < 16 && count < N; i++) {
+            for (let j = 0; j < 16 && count < N; j++) {
+              for (let k = 0; k < 4 && count < N; k++) {
+                trace.push({ addr: baseA + (i * 16 + k) * 4, op: 'R' });
+                if (trace.length < N) trace.push({ addr: baseB + (k * 16 + j) * 4, op: 'R' });
+                if (k === 3 && trace.length < N) {
+                  trace.push({ addr: baseC + (i * 16 + j) * 4, op: 'W' });
+                }
+                count = trace.length;
+              }
+            }
+          }
+          while (trace.length < N) {
+            const idx = trace.length;
+            trace.push({ addr: (idx * 4) % 1024, op: idx % 8 === 0 ? 'W' : 'R' });
+          }
+        } else if (presetKey === 'fits') {
+          // Compact 512-byte working set looped repeatedly -> high spatial & temporal locality
+          for (let i = 0; i < N; i++) {
+            const addr = (i * 4) % 512;
+            trace.push({ addr, op: i % 5 === 0 ? 'W' : 'R' });
+          }
+        } else if (presetKey === 'lru_cliff') {
+          // Cyclic access over 5 colliding blocks into the same sets -> thrashes 4-way LRU, fits in 8-way
+          const stride = 1024;
+          for (let i = 0; i < N; i++) {
+            const setOffset = (Math.floor(i / 5) % 16) * 16;
+            const wayBlock = (i % 5) * stride;
+            trace.push({ addr: wayBlock + setOffset, op: 'R' });
+          }
+        } else if (presetKey === 'random') {
+          // Deterministic LCG uniform random pointer-chasing across 4 KB range
+          let seed = 0x5DEECE66D;
+          for (let i = 0; i < N; i++) {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            const addr = (seed % 1024) * 4;
+            trace.push({ addr, op: (seed & 3) === 0 ? 'W' : 'R' });
+          }
+        }
+        return trace;
+      }
+
+      // =========================================================================
+      // 3. DETERMINISTIC 3C CACHE SIMULATION ENGINE
+      // =========================================================================
+      function simulateCache(cfg, trace) {
+        const totalLines = Math.max(1, Math.floor(cfg.cacheSize / cfg.blockSize));
+        const ways = cfg.associativity === 'full' ? totalLines : Math.min(totalLines, Number(cfg.associativity));
+        const numSets = Math.max(1, Math.floor(totalLines / ways));
+
+        const offsetBits = Math.round(Math.log2(cfg.blockSize));
+        const indexBits = Math.round(Math.log2(numSets));
+        const tagBits = Math.max(1, 32 - offsetBits - indexBits);
+
+        // Initialize Set × Way Matrix
+        const sets = Array.from({ length: numSets }, (_, sIdx) => ({
+          index: sIdx,
+          hits: 0,
+          misses: 0,
+          compulsory: 0,
+          capacity: 0,
+          conflict: 0,
+          evictions: 0,
+          ways: Array.from({ length: ways }, (__, wIdx) => ({
+            way: wIdx,
+            valid: false,
+            dirty: false,
+            tag: null,
+            lastUsed: -1,
+            loadedAt: -1,
+            accesses: 0,
+            hits: 0,
+            misses: 0,
+            evictions: 0
+          }))
+        }));
+
+        // Auxiliary structures for exact 3C classification:
+        // 1) Seen blocks set -> Compulsory misses
+        // 2) Fully-associative LRU shadow cache of same totalLines -> distinguishes Capacity vs Conflict misses
+        const seenBlocks = new Set();
+        const faLRU = []; // ordered most-recent at end
+
+        // Deterministic PRNG for Random replacement
+        let randSeed = 1337;
+        function nextRand(max) {
+          randSeed = (randSeed * 1103515245 + 12345) & 0x7fffffff;
+          return randSeed % max;
+        }
+
+        let hits = 0;
+        let misses = 0;
+        let compulsory = 0;
+        let capacity = 0;
+        let conflict = 0;
+        let evictions = 0;
+        let writeBacks = 0;
+        let memReads = 0;
+        let memWrites = 0;
+
+        const timeline = [];
+
+        for (let step = 0; step < trace.length; step++) {
+          const { addr, op } = trace[step];
+          const blockAddr = Math.floor(addr / cfg.blockSize);
+          const offset = addr % cfg.blockSize;
+          const setIndex = numSets === 1 ? 0 : (blockAddr % numSets);
+          const tag = Math.floor(blockAddr / numSets);
+
+          const setObj = sets[setIndex];
+          let hitWay = setObj.ways.find((w) => w.valid && w.tag === tag);
+
+          // Update Fully Associative Shadow Cache for 3C classification
+          const faIdx = faLRU.indexOf(blockAddr);
+          const inFullyAssoc = faIdx !== -1;
+          if (inFullyAssoc) {
+            faLRU.splice(faIdx, 1);
+            faLRU.push(blockAddr);
+          } else {
+            if (faLRU.length >= totalLines) {
+              faLRU.shift();
+            }
+            faLRU.push(blockAddr);
+          }
+
+          let outcome = 'HIT';
+          let missType = null;
+          let activeWayIdx = 0;
+          let evictedTag = null;
+
+          if (hitWay) {
+            // CACHE HIT
+            hits++;
+            setObj.hits++;
+            hitWay.accesses++;
+            hitWay.hits++;
+            hitWay.lastUsed = step;
+            activeWayIdx = hitWay.way;
+
+            if (op === 'W') {
+              if (cfg.writeHit === 'write-back') {
+                hitWay.dirty = true;
+              } else {
+                memWrites++;
+              }
+            }
+          } else {
+            // CACHE MISS
+            misses++;
+            setObj.misses++;
+
+            if (!seenBlocks.has(blockAddr)) {
+              seenBlocks.add(blockAddr);
+              compulsory++;
+              setObj.compulsory++;
+              missType = 'COMPULSORY';
+            } else if (!inFullyAssoc) {
+              capacity++;
+              setObj.capacity++;
+              missType = 'CAPACITY';
+            } else {
+              conflict++;
+              setObj.conflict++;
+              missType = 'CONFLICT';
+            }
+            outcome = missType;
+
+            if (op === 'W' && cfg.writeMiss === 'no-write-allocate') {
+              // Bypass cache on write miss
+              memWrites++;
+              activeWayIdx = 0;
+            } else {
+              // Fetch block into cache
+              memReads++;
+              let targetWay = setObj.ways.find((w) => !w.valid);
+
+              if (!targetWay) {
+                // Eviction required
+                if (cfg.replacement === 'LRU') {
+                  targetWay = setObj.ways.reduce((oldest, curr) =>
+                    curr.lastUsed < oldest.lastUsed ? curr : oldest
+                  );
+                } else if (cfg.replacement === 'FIFO') {
+                  targetWay = setObj.ways.reduce((oldest, curr) =>
+                    curr.loadedAt < oldest.loadedAt ? curr : oldest
+                  );
+                } else {
+                  targetWay = setObj.ways[nextRand(ways)];
+                }
+
+                evictions++;
+                setObj.evictions++;
+                targetWay.evictions++;
+                evictedTag = targetWay.tag;
+
+                if (targetWay.dirty && cfg.writeHit === 'write-back') {
+                  writeBacks++;
+                  memWrites++;
+                }
+              }
+
+              targetWay.valid = true;
+              targetWay.tag = tag;
+              targetWay.lastUsed = step;
+              targetWay.loadedAt = step;
+              targetWay.accesses++;
+              targetWay.misses++;
+              targetWay.dirty = (op === 'W' && cfg.writeHit === 'write-back');
+              if (op === 'W' && cfg.writeHit === 'write-through') {
+                memWrites++;
+              }
+              activeWayIdx = targetWay.way;
+            }
+          }
+
+          // Snapshot for Step-by-step debugger (store first 256 steps cleanly or full snapshot)
+          timeline.push({
+            step,
+            addr,
+            op,
+            tag,
+            setIndex,
+            offset,
+            outcome,
+            missType,
+            activeWayIdx,
+            evictedTag,
+            waysSnapshot: setObj.ways.map((w) => ({ ...w }))
+          });
+        }
+
+        const totalAccesses = trace.length;
+        const hitRate = totalAccesses > 0 ? (hits / totalAccesses) * 100 : 0;
+        const missRate = totalAccesses > 0 ? (misses / totalAccesses) * 100 : 0;
+        const amat = cfg.hitLatency + (missRate / 100) * cfg.missPenalty;
+
+        return {
+          cfg: { ...cfg },
+          numSets,
+          ways,
+          totalLines,
+          offsetBits,
+          indexBits,
+          tagBits,
+          totalAccesses,
+          hits,
+          misses,
+          hitRate,
+          missRate,
+          compulsory,
+          capacity,
+          conflict,
+          evictions,
+          writeBacks,
+          memReads,
+          memWrites,
+          blocksFetched: memReads,
+          amat,
+          sets,
+          timeline
+        };
+      }
+
+      // =========================================================================
+      // 4. FORMATTING HELPERS
+      // =========================================================================
+      function formatBytes(bytes) {
+        return bytes >= 1024 ? `${bytes / 1024} KB` : `${bytes} B`;
+      }
+
+      function formatAssocName(assoc) {
+        if (assoc === 'full' || assoc === 'Fully associative') return 'Fully associative';
+        if (Number(assoc) === 1) return 'Direct-mapped';
+        return `${assoc}-way set associative`;
+      }
+
+      function formatHex(num, pad = 6) {
+        if (num === null || num === undefined) return '—';
+        return '0x' + num.toString(16).toUpperCase().padStart(pad, '0');
+      }
+
+      // =========================================================================
+      // 5. UI RENDERING PIPELINE
+      // =========================================================================
+      function updateUI() {
+        const trace = generateTrace(state.preset);
+        const resA = simulateCache(state.cacheA, trace);
+        const resB = simulateCache(state.cacheB, trace);
+        state.lastResultA = resA;
+        state.lastResultB = resB;
+
+        // 1) Update Sidebar Readouts & Address Bit Split
+        document.getElementById('cacheSizeLabel').textContent = formatBytes(resA.cfg.cacheSize);
+        document.getElementById('blockSizeLabel').textContent = `${resA.cfg.blockSize} B`;
+        document.getElementById('setsWaysBadge').textContent = `${resA.numSets} sets × ${resA.ways} ${resA.ways === 1 ? 'way' : 'ways'}`;
+        document.getElementById('tagBitsCount').textContent = resA.tagBits;
+        document.getElementById('indexBitsCount').textContent = resA.indexBits;
+        document.getElementById('offsetBitsCount').textContent = resA.offsetBits;
+
+        document.getElementById('barTagBits').style.width = `${(resA.tagBits / 32) * 100}%`;
+        document.getElementById('barIndexBits').style.width = `${(resA.indexBits / 32) * 100}%`;
+        document.getElementById('barOffsetBits').style.width = `${(resA.offsetBits / 32) * 100}%`;
+
+        // 2) Update Executive Header Summary Badge
+        const presetNames = {
+          thrashing: 'Thrashing (strided)',
+          matmul: 'Matrix multiply',
+          fits: 'Fits in cache',
+          lru_cliff: 'LRU cliff',
+          random: 'Random access',
+          custom: 'Custom trace'
+        };
+        const presetHints = {
+          thrashing: '64-byte stride maps repeatedly onto 16 colliding sets',
+          matmul: 'Tiled row-major matrix traversal with spatial locality & write-backs',
+          fits: '512-byte loop fits comfortably inside L1 capacity after warm-up',
+          lru_cliff: '5 colliding blocks cycle through sets — observe the 4-way vs 8-way cliff',
+          random: 'Uniform random 32-bit addresses across 4 KB working region',
+          custom: 'User-defined deterministic memory address sequence'
+        };
+        document.getElementById('headerGeomPrimary').textContent = formatAssocName(resA.cfg.associativity);
+        document.getElementById('headerGeomSize').textContent = `${formatBytes(resA.cfg.cacheSize)} · ${resA.cfg.blockSize} B blocks · ${resA.numSets} × ${resA.ways}`;
+        document.getElementById('headerPolicyLine').textContent = `${resA.cfg.replacement} · ${resA.cfg.writeHit} / ${resA.cfg.writeMiss}`;
+        document.getElementById('headerWorkloadName').textContent = presetNames[state.preset] || 'Custom trace';
+        document.getElementById('headerAccessCount').textContent = `${resA.totalAccesses.toLocaleString()} accesses`;
+        document.getElementById('workloadDescHint').textContent = presetHints[state.preset] || '';
+
+        // 3) Update 5 KPI Cards
+        document.getElementById('kpiHitRate').textContent = `${resA.hitRate.toFixed(1)}%`;
+        document.getElementById('kpiHitBar').style.width = `${resA.hitRate}%`;
+        document.getElementById('kpiHitSub').textContent = `${resA.hits.toLocaleString()} of ${resA.totalAccesses.toLocaleString()} accesses`;
+
+        document.getElementById('kpiMissRate').textContent = `${resA.missRate.toFixed(1)}%`;
+        const totalMissesSafe = Math.max(1, resA.misses);
+        const compPct = resA.misses > 0 ? (resA.compulsory / totalMissesSafe) * 100 : 0;
+        const capPct = resA.misses > 0 ? (resA.capacity / totalMissesSafe) * 100 : 0;
+        const confPct = resA.misses > 0 ? (resA.conflict / totalMissesSafe) * 100 : 0;
+        document.getElementById('kpiBarCompulsory').style.width = `${compPct}%`;
+        document.getElementById('kpiBarCapacity').style.width = `${capPct}%`;
+        document.getElementById('kpiBarConflict').style.width = `${confPct}%`;
+        document.getElementById('kpiCompCount').textContent = resA.compulsory.toLocaleString();
+        document.getElementById('kpiCapCount').textContent = resA.capacity.toLocaleString();
+        document.getElementById('kpiConfCount').textContent = resA.conflict.toLocaleString();
+
+        document.getElementById('kpiAmat').textContent = resA.amat.toFixed(1);
+        document.getElementById('kpiAmatFormula').textContent = `${resA.cfg.hitLatency} + ${resA.missRate.toFixed(1)}% × ${resA.cfg.missPenalty}`;
+
+        document.getElementById('kpiEvictions').textContent = resA.evictions.toLocaleString();
+        document.getElementById('kpiWriteBacks').textContent = `${resA.writeBacks.toLocaleString()} write-backs`;
+
+        document.getElementById('kpiBlocksFetched').textContent = resA.blocksFetched.toLocaleString();
+        document.getElementById('kpiReadWriteSplit').textContent = `${resA.memReads.toLocaleString()} reads · ${resA.memWrites.toLocaleString()} writes`;
+
+        // 4) Render Heatmap Matrix & Per-Set Distribution
+        renderHeatmap(resA);
+
+        // 5) Render Automated Architectural Findings
+        renderFindings(resA);
+
+        // 6) Update Step-by-Step Debugger
+        if (state.stepIndex >= resA.timeline.length) state.stepIndex = 0;
+        renderStepInspector(resA);
+
+        // 7) Update Compare Tab
+        renderCompareTab(resA, resB);
+
+        // 8) Update Live Equation in Docs Tab
+        document.getElementById('docsLiveEquation').textContent =
+          `AMAT = ${resA.cfg.hitLatency} + (${(resA.missRate / 100).toFixed(3)} × ${resA.cfg.missPenalty}) = ${resA.amat.toFixed(1)} cycles`;
+      }
+
+      // =========================================================================
+      // 6. HEATMAP RENDERER WITH INTERACTIVE TOOLTIPS
+      // =========================================================================
+      function renderHeatmap(res) {
+        const container = document.getElementById('heatmapContainer');
+        const metric = state.heatmapMetric;
+
+        document.getElementById('wayColumnHint').textContent =
+          res.ways === 1 ? 'Way 0' : `Ways 0–${res.ways - 1}`;
+        document.getElementById('setCountHint').textContent = `${res.numSets} sets`;
+
+        // Compute max cell intensity and max per-set total accesses for proportional scaling
+        let maxCellVal = 1;
+        let maxSetTotal = 1;
+        for (const s of res.sets) {
+          const setTot = s.hits + s.misses;
+          if (setTot > maxSetTotal) maxSetTotal = setTot;
+          for (const w of s.ways) {
+            const val = w[metric] || 0;
+            if (val > maxCellVal) maxCellVal = val;
+          }
+        }
+        document.getElementById('heatmapScaleMax').textContent = `Max: ${maxCellVal}`;
+
+        const fragment = document.createDocumentFragment();
+
+        res.sets.forEach((setObj) => {
+          const row = document.createElement('div');
+          row.className = 'grid grid-cols-12 gap-4 items-center group py-0.5';
+
+          // Left 5 cols: Set index + Way cells
+          const leftCol = document.createElement('div');
+          leftCol.className = 'col-span-5 flex items-center gap-2';
+
+          const setLabel = document.createElement('span');
+          setLabel.className = 'w-6 text-right font-mono text-[10.5px] text-alabaster-500 group-hover:text-amberGold-500 transition shrink-0';
+          setLabel.textContent = setObj.index;
+          leftCol.appendChild(setLabel);
+
+          const waysWrap = document.createElement('div');
+          waysWrap.className = 'flex-1 grid gap-1';
+          waysWrap.style.gridTemplateColumns = `repeat(${Math.min(res.ways, 16)}, minmax(0, 1fr))`;
+
+          setObj.ways.forEach((wayObj) => {
+            const val = wayObj[metric] || 0;
+            const ratio = val > 0 ? Math.max(0.18, val / maxCellVal) : 0;
+
+            const cell = document.createElement('div');
+            cell.className = 'hm-cell h-4 rounded-xs border cursor-pointer relative';
+
+            if (val === 0) {
+              cell.style.backgroundColor = '#14100E';
+              cell.style.borderColor = '#2A221D';
+            } else {
+              // Color tint tailored to selected filter while preserving warm luxury palette
+              if (metric === 'hits') {
+                cell.style.backgroundColor = `rgba(110, 231, 183, ${0.22 + ratio * 0.72})`;
+                cell.style.borderColor = `rgba(110, 231, 183, ${0.4 + ratio * 0.5})`;
+              } else if (metric === 'misses') {
+                cell.style.backgroundColor = `rgba(248, 113, 113, ${0.22 + ratio * 0.72})`;
+                cell.style.borderColor = `rgba(248, 113, 113, ${0.4 + ratio * 0.5})`;
+              } else if (metric === 'evictions') {
+                cell.style.backgroundColor = `rgba(229, 184, 122, ${0.22 + ratio * 0.72})`;
+                cell.style.borderColor = `rgba(229, 184, 122, ${0.45 + ratio * 0.5})`;
+              } else {
+                // Accesses: warm brushed gold / steel blue harmonic heat
+                cell.style.backgroundColor = `rgba(229, 184, 122, ${0.2 + ratio * 0.78})`;
+                cell.style.borderColor = `rgba(229, 184, 122, ${0.4 + ratio * 0.55})`;
+              }
+            }
+
+            // Tooltip handlers
+            cell.addEventListener('mouseenter', (e) => showCellTooltip(e, setObj.index, wayObj));
+            cell.addEventListener('mousemove', moveCellTooltip);
+            cell.addEventListener('mouseleave', hideCellTooltip);
+
+            waysWrap.appendChild(cell);
+          });
+
+          leftCol.appendChild(waysWrap);
+          row.appendChild(leftCol);
+
+          // Right 7 cols: Horizontal Stacked Hit + 3C Miss Bar
+          const rightCol = document.createElement('div');
+          rightCol.className = 'col-span-7 flex items-center gap-2.5';
+
+          const barTrack = document.createElement('div');
+          barTrack.className = 'flex-1 h-3 rounded-xs bg-espresso-950/90 overflow-hidden flex';
+
+          const setTotal = setObj.hits + setObj.misses;
+          if (setTotal > 0) {
+            const scaleFactor = setTotal / maxSetTotal;
+            const hitW = (setObj.hits / setTotal) * 100 * scaleFactor;
+            const compW = (setObj.compulsory / setTotal) * 100 * scaleFactor;
+            const capW = (setObj.capacity / setTotal) * 100 * scaleFactor;
+            const confW = (setObj.conflict / setTotal) * 100 * scaleFactor;
+
+            if (hitW > 0) {
+              const seg = document.createElement('div');
+              seg.style.width = `${hitW}%`;
+              seg.className = 'h-full bg-semantic-hit';
+              barTrack.appendChild(seg);
+            }
+            if (compW > 0) {
+              const seg = document.createElement('div');
+              seg.style.width = `${compW}%`;
+              seg.className = 'h-full bg-semantic-compulsory';
+              barTrack.appendChild(seg);
+            }
+            if (capW > 0) {
+              const seg = document.createElement('div');
+              seg.style.width = `${capW}%`;
+              seg.className = 'h-full bg-semantic-capacity';
+              barTrack.appendChild(seg);
+            }
+            if (confW > 0) {
+              const seg = document.createElement('div');
+              seg.style.width = `${confW}%`;
+              seg.className = 'h-full bg-semantic-conflict';
+              barTrack.appendChild(seg);
+            }
+          }
+
+          const countTag = document.createElement('span');
+          countTag.className = 'w-10 text-right font-mono text-[10px] text-alabaster-500 shrink-0';
+          countTag.textContent = setTotal > 0 ? setTotal : '—';
+
+          rightCol.appendChild(barTrack);
+          rightCol.appendChild(countTag);
+          row.appendChild(rightCol);
+
+          fragment.appendChild(row);
+        });
+
+        container.innerHTML = '';
+        container.appendChild(fragment);
+      }
+
+      // Tooltip positioning & updates
+      const tooltipEl = document.getElementById('cellTooltip');
+      function showCellTooltip(e, setIdx, wayObj) {
+        document.getElementById('ttTitle').textContent = `Set ${setIdx} · Way ${wayObj.way}`;
+        const statusEl = document.getElementById('ttStatus');
+        if (!wayObj.valid) {
+          statusEl.textContent = 'EMPTY';
+          statusEl.className = 'font-mono text-[10px] px-1.5 py-0.5 rounded bg-espresso-800 text-alabaster-500 border border-espresso-600';
+        } else if (wayObj.dirty) {
+          statusEl.textContent = 'VALID · DIRTY';
+          statusEl.className = 'font-mono text-[10px] px-1.5 py-0.5 rounded bg-amberGold-500/20 text-amberGold-400 border border-amberGold-500/40';
+        } else {
+          statusEl.textContent = 'VALID · CLEAN';
+          statusEl.className = 'font-mono text-[10px] px-1.5 py-0.5 rounded bg-semantic-hit/15 text-semantic-hit border border-semantic-hit/40';
+        }
+
+        document.getElementById('ttTag').textContent = wayObj.valid ? formatHex(wayObj.tag) : '—';
+        document.getElementById('ttAccesses').textContent = wayObj.accesses.toLocaleString();
+        document.getElementById('ttHits').textContent = wayObj.hits.toLocaleString();
+        document.getElementById('ttMisses').textContent = wayObj.misses.toLocaleString();
+        document.getElementById('ttEvictions').textContent = wayObj.evictions.toLocaleString();
+
+        tooltipEl.classList.remove('hidden');
+        requestAnimationFrame(() => tooltipEl.classList.remove('opacity-0'));
+        moveCellTooltip(e);
+      }
+
+      function moveCellTooltip(e) {
+        const pad = 14;
+        let x = e.clientX + pad;
+        let y = e.clientY + pad;
+        if (x + 245 > window.innerWidth) x = e.clientX - 245 - pad;
+        if (y + 165 > window.innerHeight) y = e.clientY - 165 - pad;
+        tooltipEl.style.left = `${x}px`;
+        tooltipEl.style.top = `${y}px`;
+      }
+
+      function hideCellTooltip() {
+        tooltipEl.classList.add('opacity-0');
+        tooltipEl.classList.add('hidden');
+      }
+
+      // =========================================================================
+      // 7. AUTOMATED ARCHITECTURAL DIAGNOSTICS ('FINDINGS')
+      // =========================================================================
+      function renderFindings(res) {
+        const list = document.getElementById('findingsList');
+        const findings = [];
+
+        // 1) Set Utilization Analysis
+        const unusedSets = res.sets.filter((s) => (s.hits + s.misses) === 0).length;
+        if (unusedSets > 0) {
+          const unusedPct = ((unusedSets / res.numSets) * 100).toFixed(1);
+          findings.push({
+            dot: 'bg-alabaster-400',
+            title: `${unusedSets} of ${res.numSets} sets never used`,
+            body: `${unusedPct}% of the cache stayed completely empty for this trace due to address stride alignment with low-order index bits.`
+          });
+        } else {
+          findings.push({
+            dot: 'bg-semantic-hit',
+            title: `100% set distribution achieved`,
+            body: `All ${res.numSets} cache sets were actively utilized, avoiding index-bit clustering.`
+          });
+        }
+
+        // 2) Dominant Miss Cause Analysis
+        if (res.misses > 0) {
+          const capShare = (res.capacity / res.misses) * 100;
+          const confShare = (res.conflict / res.misses) * 100;
+          const compShare = (res.compulsory / res.misses) * 100;
+
+          if (capShare >= 40) {
+            findings.push({
+              dot: 'bg-semantic-capacity',
+              title: `Capacity misses are ${capShare.toFixed(1)}% of misses`,
+              body: `The active working set exceeds ${formatBytes(res.cfg.cacheSize)}. Increase cache size or apply loop tiling to keep blocks resident.`
+            });
+          }
+          if (confShare >= 20) {
+            findings.push({
+              dot: 'bg-semantic-conflict',
+              title: `Conflict misses are ${confShare.toFixed(1)}% of misses`,
+              body: `Multiple active blocks hash to identical set indices. Increasing associativity from ${res.ways}-way will immediately eliminate set collisions.`
+            });
+          }
+          if (compShare >= 50 && res.misses === res.compulsory) {
+            findings.push({
+              dot: 'bg-semantic-compulsory',
+              title: `Cold-start bound (${compShare.toFixed(1)}% compulsory)`,
+              body: `Every unique block was loaded once without premature eviction. Larger block sizes (e.g., 32 B or 64 B) can prefetch adjacent words.`
+            });
+          }
+        }
+
+        // 3) AMAT & Latency Efficiency Diagnosis
+        if (res.amat > res.cfg.hitLatency * 15) {
+          findings.push({
+            dot: 'bg-amberGold-500',
+            title: `Severe memory stall bottleneck (${res.amat.toFixed(1)} cyc)`,
+            body: `CPU spends ${(((res.amat - res.cfg.hitLatency) / res.amat) * 100).toFixed(1)}% of memory time waiting on main-memory miss penalties.`
+          });
+        } else {
+          findings.push({
+            dot: 'bg-semantic-hit',
+            title: `Healthy L1 latency profile (${res.amat.toFixed(1)} cyc)`,
+            body: `High locality keeps AMAT close to the ${res.cfg.hitLatency}-cycle L1 hit floor.`
+          });
+        }
+
+        list.innerHTML = findings
+          .map(
+            (f) => `
+          <div class="p-3.5 rounded-xl bg-espresso-900/90 border border-espresso-600/90 space-y-1.5">
+            <div class="flex items-start gap-2.5">
+              <span class="w-2 h-2 rounded-full ${f.dot} mt-1.5 shrink-0"></span>
+              <h3 class="text-xs font-semibold text-alabaster-100 leading-snug">${f.title}</h3>
+            </div>
+            <p class="text-[11.5px] text-alabaster-400 leading-relaxed pl-4.5">${f.body}</p>
+          </div>
+        `
+          )
+          .join('');
+      }
+
+      // =========================================================================
+      // 8. STEP-BY-STEP DEBUGGER RENDERER
+      // =========================================================================
+      function renderStepInspector(res) {
+        const item = res.timeline[state.stepIndex];
+        if (!item) return;
+
+        document.getElementById('stepCounterBadge').textContent = `Step ${item.step + 1} / ${res.totalAccesses}`;
+        document.getElementById('stepAddrHex').textContent = formatHex(item.addr, 8);
+        document.getElementById('stepOpBadge').textContent = item.op === 'W' ? 'WRITE' : 'READ';
+
+        const banner = document.getElementById('stepVerdictBanner');
+        if (item.outcome === 'HIT') {
+          banner.textContent = `CACHE HIT · Way ${item.activeWayIdx} matched tag ${formatHex(item.tag)}`;
+          banner.className = 'font-mono text-xs px-3 py-1.5 rounded-lg bg-semantic-hit/15 border border-semantic-hit/40 text-semantic-hit';
+        } else if (item.outcome === 'COMPULSORY') {
+          banner.textContent = `COMPULSORY MISS · Cold block placed in Way ${item.activeWayIdx}`;
+          banner.className = 'font-mono text-xs px-3 py-1.5 rounded-lg bg-semantic-compulsory/15 border border-semantic-compulsory/40 text-semantic-compulsory';
+        } else if (item.outcome === 'CAPACITY') {
+          banner.textContent = `CAPACITY MISS · Evicted ${formatHex(item.evictedTag)} from Way ${item.activeWayIdx}`;
+          banner.className = 'font-mono text-xs px-3 py-1.5 rounded-lg bg-semantic-capacity/15 border border-semantic-capacity/40 text-semantic-capacity';
+        } else {
+          banner.textContent = `CONFLICT MISS · Set collision evicted ${formatHex(item.evictedTag)} in Way ${item.activeWayIdx}`;
+          banner.className = 'font-mono text-xs px-3 py-1.5 rounded-lg bg-semantic-conflict/15 border border-semantic-conflict/40 text-semantic-conflict';
+        }
+
+        document.getElementById('stepTagLen').textContent = res.tagBits;
+        document.getElementById('stepIdxLen').textContent = res.indexBits;
+        document.getElementById('stepOffLen').textContent = res.offsetBits;
+        document.getElementById('stepTagVal').textContent = formatHex(item.tag);
+        document.getElementById('stepIdxVal').textContent = `Set ${item.setIndex}`;
+        document.getElementById('stepOffVal').textContent = `+${item.offset} B`;
+        document.getElementById('stepTargetSetHeader').textContent = `TARGET SET ${item.setIndex} WAYS (${res.ways}-WAY)`;
+
+        const waysGrid = document.getElementById('stepWaysGrid');
+        waysGrid.innerHTML = item.waysSnapshot
+          .map((w) => {
+            const isTarget = w.way === item.activeWayIdx;
+            return `
+            <div class="p-3 rounded-xl border ${isTarget ? 'bg-espresso-750 border-amberGold-500 shadow-glow' : 'bg-espresso-900 border-espresso-600'} font-mono text-xs space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold ${isTarget ? 'text-amberGold-500' : 'text-alabaster-300'}">Way ${w.way}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded ${w.valid ? 'bg-semantic-hit/15 text-semantic-hit' : 'bg-espresso-950 text-alabaster-500'}">
+                  ${w.valid ? (w.dirty ? 'V=1 D=1' : 'V=1 D=0') : 'INVALID'}
+                </span>
+              </div>
+              <div class="text-alabaster-100">Tag: <span class="text-amberGold-400">${w.valid ? formatHex(w.tag) : '—'}</span></div>
+              <div class="text-[10.5px] text-alabaster-400">Last used: ${w.lastUsed >= 0 ? 'Step ' + (w.lastUsed + 1) : 'Never'}</div>
+            </div>
+          `;
+          })
+          .join('');
+
+        // Render recent 12 events
+        const startIdx = Math.max(0, state.stepIndex - 11);
+        const recent = res.timeline.slice(startIdx, state.stepIndex + 1).reverse();
+        document.getElementById('stepEventLog').innerHTML = recent
+          .map((ev) => {
+            const color =
+              ev.outcome === 'HIT'
+                ? 'text-semantic-hit'
+                : ev.outcome === 'COMPULSORY'
+                ? 'text-semantic-compulsory'
+                : ev.outcome === 'CAPACITY'
+                ? 'text-semantic-capacity'
+                : 'text-semantic-conflict';
+            return `
+            <div class="flex items-center justify-between py-1 border-b border-espresso-800 last:border-0">
+              <span class="text-alabaster-400">#${String(ev.step + 1).padStart(4, '0')} · ${ev.op} ${formatHex(ev.addr, 6)} → Set ${ev.setIndex}</span>
+              <span class="${color} font-semibold">${ev.outcome}</span>
+            </div>
+          `;
+          })
+          .join('');
+      }
+
+      // =========================================================================
+      // 9. COMPARE TAB RENDERER (CACHE A vs CACHE B)
+      // =========================================================================
+      function renderCompareTab(resA, resB) {
+        const hitDelta = resB.hitRate - resA.hitRate;
+        const amatDelta = resB.amat - resA.amat;
+        const speedup = resB.amat > 0 ? resA.amat / resB.amat : 1;
+
+        const grid = document.getElementById('compareSummaryGrid');
+        grid.innerHTML = `
+          <div class="p-4 rounded-xl bg-espresso-900 border border-espresso-600 space-y-2">
+            <div class="font-mono text-[10.5px] uppercase text-alabaster-400">HIT RATE COMPARISON</div>
+            <div class="flex items-baseline justify-between font-mono">
+              <div><span class="text-xs text-alabaster-400">A:</span> <span class="text-lg font-bold text-alabaster-100">${resA.hitRate.toFixed(1)}%</span></div>
+              <div><span class="text-xs text-alabaster-400">B:</span> <span class="text-lg font-bold text-amberGold-500">${resB.hitRate.toFixed(1)}%</span></div>
+            </div>
+            <div class="font-mono text-xs ${hitDelta >= 0 ? 'text-semantic-hit' : 'text-semantic-conflict'}">
+              ${hitDelta >= 0 ? '+' : ''}${hitDelta.toFixed(1)}% hit rate delta
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-espresso-900 border border-espresso-600 space-y-2">
+            <div class="font-mono text-[10.5px] uppercase text-alabaster-400">AMAT & SPEEDUP</div>
+            <div class="flex items-baseline justify-between font-mono">
+              <div><span class="text-xs text-alabaster-400">A:</span> <span class="text-lg font-bold text-alabaster-100">${resA.amat.toFixed(1)}c</span></div>
+              <div><span class="text-xs text-alabaster-400">B:</span> <span class="text-lg font-bold text-amberGold-500">${resB.amat.toFixed(1)}c</span></div>
+            </div>
+            <div class="font-mono text-xs ${amatDelta <= 0 ? 'text-semantic-hit' : 'text-semantic-conflict'}">
+              ${speedup.toFixed(2)}× memory speedup (${amatDelta <= 0 ? '' : '+'}${amatDelta.toFixed(1)} cycles)
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-espresso-900 border border-espresso-600 space-y-2">
+            <div class="font-mono text-[10.5px] uppercase text-alabaster-400">3C MISS REDUCTION</div>
+            <div class="font-mono text-xs space-y-1 text-alabaster-300">
+              <div class="flex justify-between"><span>Conflict Misses:</span><span>${resA.conflict} → <strong class="text-amberGold-400">${resB.conflict}</strong></span></div>
+              <div class="flex justify-between"><span>Capacity Misses:</span><span>${resA.capacity} → <strong class="text-amberGold-400">${resB.capacity}</strong></span></div>
+              <div class="flex justify-between"><span>Total Evictions:</span><span>${resA.evictions} → <strong class="text-amberGold-400">${resB.evictions}</strong></span></div>
+            </div>
+          </div>
+        `;
+      }
+
+      // =========================================================================
+      // 10. EVENT LISTENERS & INTERACTIVE CONTROLS
+      // =========================================================================
+      // Sidebar Controls
+      document.getElementById('cacheSizeSlider').addEventListener('input', (e) => {
+        state.cacheA.cacheSize = CACHE_SIZES[Number(e.target.value)];
+        updateUI();
+      });
+
+      document.getElementById('blockSizeSlider').addEventListener('input', (e) => {
+        state.cacheA.blockSize = BLOCK_SIZES[Number(e.target.value)];
+        updateUI();
+      });
+
+      document.getElementById('associativitySelect').addEventListener('change', (e) => {
+        state.cacheA.associativity = e.target.value === 'full' ? 'full' : Number(e.target.value);
+        updateUI();
+      });
+
+      document.getElementById('replacementSelect').addEventListener('change', (e) => {
+        state.cacheA.replacement = e.target.value;
+        updateUI();
+      });
+
+      document.querySelectorAll('input[name="writeHitPolicy"]').forEach((radio) => {
+        radio.addEventListener('change', (e) => {
+          state.cacheA.writeHit = e.target.value;
+          updateUI();
+        });
+      });
+
+      document.querySelectorAll('input[name="writeMissPolicy"]').forEach((radio) => {
+        radio.addEventListener('change', (e) => {
+          state.cacheA.writeMiss = e.target.value;
+          updateUI();
+        });
+      });
+
+      document.getElementById('hitLatencyInput').addEventListener('change', (e) => {
+        state.cacheA.hitLatency = Math.max(1, Number(e.target.value) || 1);
+        updateUI();
+      });
+
+      document.getElementById('missPenaltyInput').addEventListener('change', (e) => {
+        state.cacheA.missPenalty = Math.max(1, Number(e.target.value) || 100);
+        updateUI();
+      });
+
+      document.getElementById('resetCacheABtn').addEventListener('click', () => {
+        state.cacheA = {
+          cacheSize: 1024,
+          blockSize: 16,
+          associativity: 1,
+          replacement: 'LRU',
+          writeHit: 'write-back',
+          writeMiss: 'write-allocate',
+          hitLatency: 1,
+          missPenalty: 100
+        };
+        document.getElementById('cacheSizeSlider').value = 2;
+        document.getElementById('blockSizeSlider').value = 1;
+        document.getElementById('associativitySelect').value = '1';
+        document.getElementById('replacementSelect').value = 'LRU';
+        document.querySelector('input[name="writeHitPolicy"][value="write-back"]').checked = true;
+        document.querySelector('input[name="writeMissPolicy"][value="write-allocate"]').checked = true;
+        document.getElementById('hitLatencyInput').value = 1;
+        document.getElementById('missPenaltyInput').value = 100;
+        updateUI();
+      });
+
+      // Collapsible Timing Section
+      document.getElementById('toggleTimingBtn').addEventListener('click', () => {
+        const sec = document.getElementById('timingSection');
+        const chev = document.getElementById('timingChevron');
+        sec.classList.toggle('hidden');
+        chev.classList.toggle('-rotate-90');
+      });
+
+      // Workload Preset Buttons
+      document.querySelectorAll('.preset-btn[data-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.preset = btn.dataset.preset;
+          state.stepIndex = 0;
+          document.querySelectorAll('.preset-btn[data-preset]').forEach((b) => {
+            b.classList.remove('active', 'border-amberGold-500', 'text-alabaster-100', 'shadow-glow');
+            b.classList.add('border-espresso-600', 'text-alabaster-300');
+          });
+          btn.classList.add('active', 'border-amberGold-500', 'text-alabaster-100', 'shadow-glow');
+          btn.classList.remove('border-espresso-600', 'text-alabaster-300');
+          updateUI();
+        });
+      });
+
+      // Custom Trace Modal Handlers
+      const customModal = document.getElementById('customTraceModal');
+      document.getElementById('openCustomModalBtn').addEventListener('click', () => {
+        customModal.classList.remove('hidden');
+        customModal.classList.add('flex');
+      });
+      function closeCustomModal() {
+        customModal.classList.add('hidden');
+        customModal.classList.remove('flex');
+        document.getElementById('customTraceError').classList.add('hidden');
+      }
+      document.getElementById('closeCustomModalBtn').addEventListener('click', closeCustomModal);
+      document.getElementById('cancelCustomModalBtn').addEventListener('click', closeCustomModal);
+
+      document.getElementById('loadSampleCustomBtn').addEventListener('click', () => {
+        document.getElementById('customTraceInput').value =
+          '0x0000, 0x0400, 0x0000, 0x0400, W:0x0010, 0x0010, 0x0800, 0x0000, 0x0400, W:0x0000';
+      });
+
+      document.getElementById('applyCustomTraceBtn').addEventListener('click', () => {
+        const raw = document.getElementById('customTraceInput').value.trim();
+        const errEl = document.getElementById('customTraceError');
+        if (!raw) {
+          errEl.textContent = 'Please enter at least one valid memory address.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        const tokens = raw.split(/[\s,]+/).filter(Boolean);
+        const parsed = [];
+        for (const tok of tokens) {
+          let op = 'R';
+          let addrStr = tok;
+          if (/^[WwRr]:/.test(tok)) {
+            op = tok[0].toUpperCase();
+            addrStr = tok.slice(2);
+          }
+          const num = addrStr.startsWith('0x') || addrStr.startsWith('0X')
+            ? parseInt(addrStr, 16)
+            : parseInt(addrStr, 10);
+          if (Number.isNaN(num) || num < 0) {
+            errEl.textContent = `Invalid address token: "${tok}"`;
+            errEl.classList.remove('hidden');
+            return;
+          }
+          parsed.push({ addr: num >>> 0, op });
+        }
+        state.customTrace = parsed;
+        state.preset = 'custom';
+        state.stepIndex = 0;
+        document.querySelectorAll('.preset-btn[data-preset]').forEach((b) => {
+          b.classList.remove('active', 'border-amberGold-500', 'text-alabaster-100', 'shadow-glow');
+          b.classList.add('border-espresso-600', 'text-alabaster-300');
+        });
+        closeCustomModal();
+        updateUI();
+      });
+
+      // Heatmap Sub-Filter Buttons
+      document.querySelectorAll('.hm-filter-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.heatmapMetric = btn.dataset.metric;
+          document.querySelectorAll('.hm-filter-btn').forEach((b) => {
+            b.classList.remove('active', 'bg-espresso-700', 'text-amberGold-500', 'border', 'border-amberGold-500/40');
+            b.classList.add('text-alabaster-400');
+          });
+          btn.classList.add('active', 'bg-espresso-700', 'text-amberGold-500', 'border', 'border-amberGold-500/40');
+          btn.classList.remove('text-alabaster-400');
+          if (state.lastResultA) renderHeatmap(state.lastResultA);
+        });
+      });
+
+      // Main Navigation Tabs
+      document.querySelectorAll('.main-tab').forEach((tabBtn) => {
+        tabBtn.addEventListener('click', () => {
+          state.activeTab = tabBtn.dataset.tab;
+          document.querySelectorAll('.main-tab').forEach((t) => {
+            t.classList.remove('active', 'border-amberGold-500', 'text-amberGold-500', 'font-semibold');
+            t.classList.add('border-transparent', 'text-alabaster-400', 'font-medium');
+          });
+          tabBtn.classList.add('active', 'border-amberGold-500', 'text-amberGold-500', 'font-semibold');
+          tabBtn.classList.remove('border-transparent', 'text-alabaster-400', 'font-medium');
+
+          document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.add('hidden'));
+          document.getElementById(`tab-${state.activeTab}`).classList.remove('hidden');
+        });
+      });
+
+      // Step-by-step Playback Controls
+      function stopPlayback() {
+        state.isPlaying = false;
+        if (state.playTimer) clearInterval(state.playTimer);
+        document.getElementById('stepPlayLabel').textContent = '▶ Auto Play';
+      }
+
+      document.getElementById('stepPlayBtn').addEventListener('click', () => {
+        if (state.isPlaying) {
+          stopPlayback();
+        } else {
+          state.isPlaying = true;
+          document.getElementById('stepPlayLabel').textContent = '❚❚ Pause';
+          state.playTimer = setInterval(() => {
+            if (!state.lastResultA) return;
+            if (state.stepIndex < state.lastResultA.timeline.length - 1) {
+              state.stepIndex++;
+              renderStepInspector(state.lastResultA);
+            } else {
+              stopPlayback();
+            }
+          }, 260);
+        }
+      });
+
+      document.getElementById('stepForwardBtn').addEventListener('click', () => {
+        stopPlayback();
+        if (state.lastResultA && state.stepIndex < state.lastResultA.timeline.length - 1) {
+          state.stepIndex++;
+          renderStepInspector(state.lastResultA);
+        }
+      });
+
+      document.getElementById('stepBackBtn').addEventListener('click', () => {
+        stopPlayback();
+        if (state.lastResultA && state.stepIndex > 0) {
+          state.stepIndex--;
+          renderStepInspector(state.lastResultA);
+        }
+      });
+
+      document.getElementById('stepResetBtn').addEventListener('click', () => {
+        stopPlayback();
+        state.stepIndex = 0;
+        if (state.lastResultA) renderStepInspector(state.lastResultA);
+      });
+
+      // Compare Tab Controls
+      document.getElementById('cacheBSizeSelect').addEventListener('change', (e) => {
+        state.cacheB.cacheSize = Number(e.target.value);
+        updateUI();
+      });
+      document.getElementById('cacheBBlockSelect').addEventListener('change', (e) => {
+        state.cacheB.blockSize = Number(e.target.value);
+        updateUI();
+      });
+      document.getElementById('cacheBAssocSelect').addEventListener('change', (e) => {
+        state.cacheB.associativity = e.target.value === 'full' ? 'full' : Number(e.target.value);
+        updateUI();
+      });
+      document.getElementById('cacheBPolicySelect').addEventListener('change', (e) => {
+        state.cacheB.replacement = e.target.value;
+        updateUI();
+      });
+
+      // Mobile & Desktop Collapsible Sidebar Drawer Toggles
+      const sidebar = document.getElementById('configSidebar');
+      const backdrop = document.getElementById('sidebarBackdrop');
+      const expandBtn = document.getElementById('expandSidebarBtn');
+      let desktopCollapsed = false;
+
+      function openMobileSidebar() {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      }
+
+      function toggleOrCloseSidebar() {
+        if (window.innerWidth >= 1024) {
+          desktopCollapsed = !desktopCollapsed;
+          if (desktopCollapsed) {
+            sidebar.classList.add('lg:hidden');
+            expandBtn.classList.remove('hidden');
+          } else {
+            sidebar.classList.remove('lg:hidden');
+            expandBtn.classList.add('hidden');
+          }
+        } else {
+          sidebar.classList.add('-translate-x-full');
+          backdrop.classList.add('hidden');
+        }
+      }
+
+      document.getElementById('mobileMenuBtn').addEventListener('click', openMobileSidebar);
+      document.getElementById('closeSidebarBtn').addEventListener('click', toggleOrCloseSidebar);
+      expandBtn.addEventListener('click', toggleOrCloseSidebar);
+      backdrop.addEventListener('click', () => {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      });
+
+      // Execute initial render immediately
+      updateUI();
+    })();
+  </script>
+</body>
+</html>
