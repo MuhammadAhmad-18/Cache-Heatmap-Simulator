@@ -192,7 +192,7 @@ html[data-theme="light"] .ls-btn.play{color:#fff;}
 .ls-3c{display:flex;gap:8px;margin-top:2px;font-family:var(--mono);font-size:10.5px;color:var(--muted);flex-wrap:wrap;}
 .ls-3c i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;background:var(--k);}
 .ls-3c b{color:var(--text);}
-.ls-heatbox canvas{width:100%;height:132px;display:block;border-radius:8px;}
+.ls-heatbox canvas{width:100%;height:132px;display:block;border-radius:6px;}
 .ls-tape{display:grid;grid-template-columns:repeat(16,1fr);gap:4px;}
 .ls-tape span{aspect-ratio:1;border-radius:4px;background:var(--line);}
 .ls-tape span.n{outline:2px solid var(--text);outline-offset:1px;}
@@ -408,34 +408,37 @@ function lerp(scale, t) {
   return scale[scale.length - 1][1];
 }
 function renderHeat() {
+  // As in the proposal: one row per set, one column per way.
   const cv = $(".ls-heatbox canvas"), dpr = window.devicePixelRatio || 1;
-  const cw = cv.clientWidth || 260, chh = cv.clientHeight || 132;
-  if (cv.width !== Math.round(cw * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(chh * dpr); }
+  const oy = Math.min(S, 512), ox = Math.min(W, 64), sy = S / oy, sx = W / ox;
+  const rowPx = Math.max(1, Math.min(12, 300 / oy));
+  const chh = Math.max(48, Math.round(oy * rowPx));
+  if (cv.style.height !== chh + "px") cv.style.height = chh + "px";
+  const cw = cv.clientWidth || 260;
+  if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(chh * dpr)) {
+    cv.width = Math.round(cw * dpr); cv.height = Math.round(chh * dpr);
+  }
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, chh);
   const scale = D.heat[document.documentElement.dataset.theme === "light" ? "light" : "dark"];
-  // Long side horizontal: a direct-mapped cache becomes a strip of sets, a fully associative one a strip of ways.
-  const flip = S > W;                                   // x = sets, y = ways
-  const nx = flip ? S : W, ny = flip ? W : S;
-  const ox = Math.min(nx, 128), oy = Math.min(ny, 32), sx = nx / ox, sy = ny / oy;
   let mx = 0; for (let k = 0; k < heat.length; k++) if (heat[k] > mx) mx = heat[k];
-  const cw2 = cw / ox, ch2 = chh / oy, gap = (cw2 > 5 && ch2 > 5) ? 1.5 : 0;
-  const val = (x, y) => flip ? heat[x * W + y] : heat[y * W + x];
+  const cw2 = cw / ox, ch2 = chh / oy;
+  const gx = cw2 > 6 ? 2 : 0, gy = ch2 >= 4 ? 1 : 0;
   for (let r = 0; r < oy; r++) {
     const y0 = Math.floor(r * sy), y1 = Math.max(y0 + 1, Math.floor((r + 1) * sy));
     for (let c = 0; c < ox; c++) {
       const x0 = Math.floor(c * sx), x1 = Math.max(x0 + 1, Math.floor((c + 1) * sx));
       let v = 0;
-      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) v = Math.max(v, val(x, y));
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) v = Math.max(v, heat[y * W + x]);
       g.fillStyle = lerp(scale, mx ? v / mx : 0);
-      g.fillRect(c * cw2 + gap / 2, r * ch2 + gap / 2, cw2 - gap, ch2 - gap);
+      g.fillRect(c * cw2 + gx / 2, r * ch2 + gy / 2, cw2 - gx, ch2 - gy);
     }
   }
-  if (stt.acc) {                                        // mark the set used last
-    g.strokeStyle = getComputedStyle(root).getPropertyValue("--gold").trim() || "#E5B87A"; g.lineWidth = 2;
-    if (flip) { const c = Math.floor(focus / sx); g.strokeRect(c * cw2 + 1, 1, Math.max(cw2 - 2, 2), chh - 2); }
-    else { const r = Math.floor(focus / sy); g.strokeRect(1, r * ch2 + 1, cw - 2, Math.max(ch2 - 2, 2)); }
+  if (stt.acc) {                                        // outline the set used last
+    g.strokeStyle = getComputedStyle(root).getPropertyValue("--text").trim() || "#fff"; g.lineWidth = 1.5;
+    const r = Math.floor(focus / sy);
+    g.strokeRect(0.75, r * ch2 + 0.25, cw - 1.5, Math.max(ch2 - 0.5, 1.5));
   }
-  $(".ls-hcap").textContent = flip ? `sets → (${S})` + (W > 1 ? `, ways ↓ (${W})` : "") : `ways → (${W})` + (S > 1 ? `, sets ↓ (${S})` : "");
+  $(".ls-hcap").textContent = `one row per set (${S})` + (W > 1 ? ` \u00b7 ${W} ways \u2192` : "");
 }
 function renderAll(cpuEntry) {
   renderCache(stt.acc ? focus : -1);

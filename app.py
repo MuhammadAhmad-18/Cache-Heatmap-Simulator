@@ -778,22 +778,29 @@ W 0x2000        # write (W / S / STORE / WRITE)
 1 2008          # Dinero style: 0 = read, 1 = write, 2 = instruction fetch""", language="text")
     st.caption(f"One access per line, # starts a comment, hex or decimal numbers. Up to {MAX_ACCESSES:,} accesses.")
 
-# Collapse the sidebar when the main page is scrolled (installed once per browser tab).
+# Collapse the sidebar when the user scrolls the main page (installed once per browser tab).
+# Only real user scrolling counts (wheel, touch, scroll keys): opening the sidebar re-flows the page and
+# shifts its scroll position, which must not close the sidebar again.
 st.html("""<script>
 (() => {
-  if (window.__sbAutoHide) return;
-  window.__sbAutoHide = true;
-  const last = new WeakMap();
-  document.addEventListener("scroll", (e) => {
-    const el = e.target === document ? document.scrollingElement : e.target;
-    if (!el || el.closest?.('[data-testid="stSidebar"]')) return;
-    const top = el.scrollTop, prev = last.has(el) ? last.get(el) : 0;
-    last.set(el, top);
-    if (Math.abs(top - prev) < 1 || top < 40) return;
-    const sb = document.querySelector('[data-testid="stSidebar"]');
-    if (sb && sb.getAttribute("data-collapsed") === "false") {
-      document.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click();
-    }
+  if (window.__sbAutoHide2) return;
+  window.__sbAutoHide2 = true;
+  const SB = '[data-testid="stSidebar"]';
+  let openedAt = 0;
+  const isOpen = () => document.querySelector(SB)?.getAttribute("data-collapsed") === "false";
+  new MutationObserver(() => { if (isOpen() && !openedAt) openedAt = Date.now(); if (!isOpen()) openedAt = 0; })
+    .observe(document.body, {subtree: true, attributes: true, attributeFilter: ["data-collapsed"]});
+  const hide = (e) => {
+    if (!isOpen() || e.target?.closest?.(SB)) return;
+    if (openedAt && Date.now() - openedAt < 700) return;
+    document.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click();
+  };
+  document.addEventListener("wheel", (e) => { if (Math.abs(e.deltaY) > 2) hide(e); }, {capture: true, passive: true});
+  document.addEventListener("touchmove", hide, {capture: true, passive: true});
+  document.addEventListener("keydown", (e) => {
+    if (!["PageDown", "PageUp", "ArrowDown", "ArrowUp", " ", "Home", "End"].includes(e.key)) return;
+    if (e.target?.closest?.("input,textarea,select,[contenteditable],[role=slider],[role=listbox]," + SB)) return;
+    hide(e);
   }, true);
 })();
 </script>""", unsafe_allow_javascript=True)

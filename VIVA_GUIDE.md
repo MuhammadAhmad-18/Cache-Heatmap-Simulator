@@ -690,8 +690,9 @@ Press **Play** and the trace is sent through the cache one access at a time, as 
    - Stores also show the write policy: write-back marks the line **D** (dirty); write-through sends a
      "write" chip to memory; no-write-allocate sends the store straight to memory and leaves the cache
      unchanged.
-5. A narration list explains every step in plain words. The running totals, the "heatmap so far" and
-   the colored strip of recent accesses update live.
+5. A narration list explains every step in plain words. The running totals, the "heatmap so far" (one
+   row per set, one column per way, same colour bands as the Heatmap tab; the last used set is
+   outlined) and the colored strip of recent accesses update live.
 
 **Controls**: Play/Pause (space), Step (→), Back (←), Reset, a scrubber to jump anywhere, and speeds
 ½× to 4× (animated), plus **Fast** and **Turbo**, which skip the motion to show patterns emerging.
