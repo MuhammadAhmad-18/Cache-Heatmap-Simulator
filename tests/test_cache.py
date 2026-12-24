@@ -3,6 +3,8 @@
 Run with:  python -m pytest -v
 """
 
+import random
+
 import pytest
 
 from cache_sim import Cache, CacheConfig, simulate
@@ -146,7 +148,8 @@ def test_srrip_victim():
 
 
 def test_random_is_reproducible_with_seed():
-    trace = traces.random_access(2000, 4096, seed=3)
+    rng = random.Random(3)
+    trace = [(rng.randrange(0, 4096, 4), False) for _ in range(2000)]
     cfg = CacheConfig(cache_size=512, block_size=16, associativity=4, replacement="Random", seed=7)
     assert simulate(cfg, trace).stats.hits == simulate(cfg, trace).stats.hits
 
@@ -199,7 +202,8 @@ def test_amat():
 
 
 def test_counters_are_consistent():
-    trace = traces.matrix_multiply(8, loop_order="jki")
+    rng = random.Random(5)
+    trace = [(rng.randrange(0, 8192, 4), rng.random() < 0.3) for _ in range(3000)]
     c = simulate(CacheConfig(cache_size=512, block_size=32, associativity=2), trace)
     s = c.stats
     assert s.hits + s.misses == s.accesses == len(trace)
@@ -211,14 +215,16 @@ def test_counters_are_consistent():
     assert len(c.hit_flags) == s.accesses
 
 
-def test_stride_thrashing_hits_one_set():
+def test_addresses_1kb_apart_thrash_one_set():
     # 1 KB direct-mapped, 16 B blocks -> 64 sets, so the cache "wraps" every 1 KB.
-    # Stride of 256 elements x 4 B = 1024 B: every access goes to set 0.
-    trace = traces.strided(64, stride=256, passes=2)
+    # 0x000, 0x400, 0x800, 0xC00 all go to set 0 and keep evicting each other.
+    trace, _ = traces.parse_addresses("\n".join(["0x000, 0x400, 0x800, 0xC00"] * 4))
     c = simulate(CacheConfig(cache_size=1024, block_size=16), trace)
-    assert c.set_accesses[0] == 128 and c.set_accesses[1:].sum() == 0
+    assert c.set_accesses[0] == 16 and c.set_accesses[1:].sum() == 0
     assert c.stats.hits == 0
-    assert c.stats.conflict == 64           # second pass: would hit fully associative
+    assert (c.stats.compulsory, c.stats.conflict) == (4, 12)   # a fully associative cache would hit
+    four_way = simulate(CacheConfig(cache_size=1024, block_size=16, associativity=4), trace)
+    assert four_way.stats.hits == 12
 
 
 # --------------------------------------------------------------------------- #
@@ -242,12 +248,22 @@ def test_parse_trace_formats():
     assert len(warnings) == 1
 
 
+def test_parse_addresses():
+    text = """0x00, 0x04; 16
+    W 0x40, R 0x44, 0x48 w   # comment
+    hello, 0x1F"""
+    trace, warnings = traces.parse_addresses(text)
+    assert trace == [(0x00, False), (0x04, False), (16, False), (0x40, True), (0x44, False),
+                     (0x48, True), (0x1F, False)]
+    assert warnings == ["'hello' is not an address - skipped."]
+
+
+def test_parse_addresses_limit():
+    trace, warnings = traces.parse_addresses(", ".join(["0x10"] * 50), max_items=20)
+    assert len(trace) == 20 and len(warnings) == 1
+
+
 def test_trace_round_trip():
-    t = traces.sequential(10, write_ratio=0.5, seed=1)
+    t = [(0x10, False), (0x24, True), (0x1000, False), (7, True)]
     assert traces.parse_trace(traces.to_text(t))[0] == t
-
-
-def test_matrix_multiply_length():
-    n = 4
-    assert len(traces.matrix_multiply(n, loop_order="ijk")) == 2 * n**3 + n**2
-    assert len(traces.matrix_multiply(n, loop_order="ikj")) == n**2 + 3 * n**3
+    assert traces.parse_addresses(traces.to_text(t))[0] == t

@@ -15,3 +15,7 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Settings the app saves for the local user
+.streamlit/saved_settings.json
+.streamlit/saved_settings.tmp

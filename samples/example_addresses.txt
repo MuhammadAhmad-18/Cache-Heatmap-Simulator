@@ -1,0 +1,20 @@
+# Example address file for the Cache Heatmap Simulator (load it under "More options").
+# One access per line: an address in hex or decimal, with W in front for a write.
+# 0x000, 0x400, 0x800 and 0xC00 are exactly 1 KB apart, so in a 1 KB direct-mapped cache
+# they all map to set 0 and evict each other (conflict misses). Try 4-way in the Compare tab.
+0x000
+0x400
+0x800
+W 0xC00
+0x000
+0x400
+0x800
+W 0xC00
+0x000
+0x400
+0x800
+W 0xC00
+0x000
+0x400
+0x800
+W 0xC00

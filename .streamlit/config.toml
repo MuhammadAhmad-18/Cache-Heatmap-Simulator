@@ -1,36 +1,21 @@
-# Two themes. Dark ("Espresso", matching cache_heatmap_simulator.html) is the default;
-# the sun/moon toggle in the app switches to the light ("Alabaster") theme.
+# One clean light theme (white cards, slate text, indigo accent).
 [theme]
+base = "light"
 font = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-headingFont = "Playfair Display:https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&display=swap"
-codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap"
-baseRadius = "0.75rem"
+headingFont = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+baseRadius = "0.6rem"
+primaryColor = "#4F46E5"
+backgroundColor = "#F6F7F9"
+secondaryBackgroundColor = "#F1F5F9"
+textColor = "#0F172A"
+linkColor = "#4F46E5"
+borderColor = "#E2E8F0"
 
-[theme.dark]
-primaryColor = "#E5B87A"
-backgroundColor = "#1A1512"
-secondaryBackgroundColor = "#221C18"
-textColor = "#F5F1EA"
-linkColor = "#E5B87A"
-borderColor = "#362D27"
-
-[theme.dark.sidebar]
-backgroundColor = "#221C18"
-secondaryBackgroundColor = "#1A1512"
-borderColor = "#362D27"
-
-[theme.light]
-primaryColor = "#9A6A2C"
-backgroundColor = "#FAF7F2"
-secondaryBackgroundColor = "#F1EBE1"
-textColor = "#2A211B"
-linkColor = "#9A6A2C"
-borderColor = "#E3D9CB"
-
-[theme.light.sidebar]
-backgroundColor = "#F3EDE4"
-secondaryBackgroundColor = "#FAF7F2"
-borderColor = "#E3D9CB"
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F5F9"
+borderColor = "#E2E8F0"
 
 [client]
-toolbarMode = "viewer"
+toolbarMode = "minimal"

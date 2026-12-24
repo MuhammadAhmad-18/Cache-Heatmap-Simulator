@@ -25,7 +25,7 @@ def _hex(n: int | None) -> str:
     return "" if n is None else f"{n:#x}"
 
 
-def live_sim_html(cache: Cache, total: int, heat_dark: list, heat_light: list, mode: str = "auto") -> str:
+def live_sim_html(cache: Cache, total: int, heat: list, mode: str = "auto") -> str:
     """``mode="auto"``: a player with play/step/scrub controls over the first MAX_STEPS accesses.
     ``mode="manual"``: no controls; the user drives the cache from Streamlit (Step-by-step tab) and the
     newest access in ``cache.log`` is animated when the page updates."""
@@ -39,7 +39,7 @@ def live_sim_html(cache: Cache, total: int, heat_dark: list, heat_light: list, m
                 ob=cfg.offset_bits, ib=cfg.index_bits, tb=cfg.tag_bits, policy=cfg.replacement,
                 wb=cfg.write_back, wa=cfg.write_allocate, kind=cfg.kind, size=format_bytes(cfg.cache_size),
                 ht=cfg.hit_time, mp=cfg.miss_penalty, total=total, steps=steps,
-                heat={"dark": heat_dark, "light": heat_light}, mode=mode)
+                heat=heat, mode=mode)
     payload = json.dumps(data, separators=(",", ":"))
     uid = hashlib.md5(payload.encode()).hexdigest()[:10]
     icons = json.dumps({k: _svg(k, f"i-{k}") for k in _ICONS})
@@ -72,10 +72,10 @@ _CSS = """
 .ls-stage{position:relative;display:grid;grid-template-columns:minmax(240px,290px) 30px minmax(0,1fr) 30px minmax(180px,210px);
  align-items:stretch;gap:0;}
 .ls-panel{background:var(--card);border:1px solid var(--line);border-radius:var(--ls-r);padding:14px 14px 12px;min-width:0;
- box-shadow:0 4px 20px -8px rgba(0,0,0,.35);}
-.ls-ph{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;font-family:var(--mono);font-size:11px;
- font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;}
-.ls-ph small{font-size:10px;letter-spacing:.02em;text-transform:none;color:var(--faint);font-weight:500;text-align:right;}
+ box-shadow:var(--shadow);}
+.ls-ph{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;font-size:14px;
+ font-weight:700;color:var(--text);margin-bottom:10px;}
+.ls-ph small{font-size:11.5px;color:var(--muted);font-weight:500;text-align:right;}
 .ls-ph b{color:var(--gold);font-weight:600;}
 /* buses */
 .ls-bus{position:relative;}
@@ -108,7 +108,7 @@ _CSS = """
 .ls-verdict{height:34px;margin:10px 0;display:flex;align-items:center;gap:8px;}
 .ls-badge{font-family:var(--mono);font-size:13px;font-weight:700;letter-spacing:.1em;padding:5px 10px;border-radius:8px;
  color:#120E0C;background:var(--k);animation:ls-pop .35s cubic-bezier(.3,1.6,.5,1);}
-html[data-theme="light"] .ls-badge{color:#fff;}
+.ls-badge{color:#fff;}
 .ls-badge small{font-weight:600;letter-spacing:.04em;opacity:.85;margin-left:4px;}
 .ls-vtxt{font-size:12px;color:var(--muted);line-height:1.35;}
 @keyframes ls-pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
@@ -157,12 +157,12 @@ html[data-theme="light"] .ls-badge{color:#fff;}
 /* flying chips */
 .ls-fx{position:absolute;inset:0;pointer-events:none;z-index:6;overflow:visible;}
 .ls-chip{position:absolute;left:0;top:0;font-family:var(--mono);font-size:11px;font-weight:600;padding:6px 10px;border-radius:9px;
- white-space:nowrap;color:#1A1512;background:linear-gradient(135deg,#F2D3A4,#E5B87A);box-shadow:0 8px 24px -6px rgba(229,184,122,.65);}
+ white-space:nowrap;color:#1A1512;background:linear-gradient(135deg,#F2D3A4,#E5B87A);box-shadow:0 8px 24px -6px rgba(79,70,229,.45);}
 .ls-chip.data{background:var(--hit);box-shadow:0 8px 24px -6px var(--hit);font-size:12px;padding:7px 12px;}
 .ls-chip.st{background:var(--comp);box-shadow:0 8px 24px -6px var(--comp);}
 .ls-chip.wb{background:var(--conf);color:#fff;box-shadow:0 8px 24px -6px var(--conf);}
-html[data-theme="light"] .ls-chip.data,html[data-theme="light"] .ls-chip.st{color:#fff;}
-html[data-theme="light"] .ls-chip:not(.data):not(.st):not(.wb){background:linear-gradient(135deg,#C99856,#9A6A2C);color:#fff;}
+.ls-chip.data,.ls-chip.st{color:#fff;}
+.ls-chip:not(.data):not(.st):not(.wb){background:linear-gradient(135deg,#6366F1,#4F46E5);color:#fff;}
 /* controls */
 .ls-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0 12px;padding:10px 12px;border-radius:var(--ls-r);
  background:var(--card);border:1px solid var(--line);}
@@ -171,11 +171,11 @@ html[data-theme="light"] .ls-chip:not(.data):not(.st):not(.wb){background:linear
  transition:border-color .2s,background .2s;}
 .ls-btn:hover{border-color:var(--gold);}
 .ls-btn.play{background:var(--gold);border-color:var(--gold);color:#1A1512;font-weight:600;padding:0 16px;min-width:96px;}
-html[data-theme="light"] .ls-btn.play{color:#fff;}
+.ls-btn.play{color:#fff;}
 .ls-btn .i-pause{display:none}.ls.playing .ls-btn .i-pause{display:block}.ls.playing .ls-btn .i-play{display:none}
 .ls-speed{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;}
 .ls-speed button{height:34px;padding:0 10px;border:0;border-right:1px solid var(--line);background:var(--card2);color:var(--muted);
- cursor:pointer;font-family:var(--mono);font-size:11.5px;}
+ cursor:pointer;font:inherit;font-size:12.5px;}
 .ls-speed button:last-child{border-right:0;}
 .ls-speed button.on{background:color-mix(in srgb,var(--gold) 22%,var(--card2));color:var(--text);font-weight:600;}
 .ls-scrub{flex:1 1 200px;display:flex;align-items:center;gap:10px;min-width:180px;}
@@ -186,7 +186,7 @@ html[data-theme="light"] .ls-btn.play{color:#fff;}
 .ls-bottom{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:12px;}
 .ls-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
 .ls-stat{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px 10px;}
-.ls-stat .l{font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);}
+.ls-stat .l{font-size:11.5px;font-weight:600;color:var(--muted);}
 .ls-stat .v{font-family:var(--mono);font-size:18px;font-weight:600;margin-top:2px;color:var(--text);}
 .ls-stat .v.g{color:var(--gold);}
 .ls-3c{display:flex;gap:8px;margin-top:2px;font-family:var(--mono);font-size:10.5px;color:var(--muted);flex-wrap:wrap;}
@@ -209,7 +209,7 @@ _TEMPLATE = (
 <div class="ls __MODE__" id="ls-__ID__">
   <div class="ls-stage">
     <section class="ls-panel ls-cpu">
-      <div class="ls-ph">CPU <small>issues one access at a time</small></div>
+      <div class="ls-ph">CPU</div>
       <div class="ls-reg"><span class="ls-op">READY</span><span class="ls-addr">&mdash;</span></div>
       <div class="ls-split"></div>
       <div class="ls-verdict"></div>
@@ -224,7 +224,7 @@ _TEMPLATE = (
     </section>
     <div class="ls-bus b2"><div class="ln"></div></div>
     <section class="ls-panel ls-mem">
-      <div class="ls-ph">Main memory <small>blocks</small></div>
+      <div class="ls-ph">Main memory</div>
       <div class="ls-blocks"></div>
       <div class="ls-memnote"></div>
     </section>
@@ -237,14 +237,13 @@ _TEMPLATE = (
     <button class="ls-btn play" data-a="play" title="Play / pause (space)">"""
     + """<span class="ls-pl">Play</span></button>
     <button class="ls-btn" data-a="step" title="Next access (&rarr;)"></button>
-    <div class="ls-speed"></div>
+    <div class="ls-speed" title="Animation speed"></div>
     <div class="ls-scrub"><input type="range" min="0" value="0" step="1"><span class="ls-pos"></span></div>
-    <span class="ls-keys">space &middot; &larr; &rarr;</span>
   </div>
   <div class="ls-bottom">
     <div class="ls-panel"><div class="ls-ph">Running totals</div><div class="ls-stats"></div></div>
     <div class="ls-panel ls-heatbox"><div class="ls-ph">Heatmap so far <small class="ls-hcap"></small></div><canvas></canvas></div>
-    <div class="ls-panel"><div class="ls-ph">Recent accesses <small>newest last</small></div><div class="ls-tape"></div>
+    <div class="ls-panel"><div class="ls-ph">Recent accesses</div><div class="ls-tape"></div>
       <div class="ls-leg"><span style="--k:var(--hit)"><i></i>Hit</span><span style="--k:var(--comp)"><i></i>Compulsory</span>
       <span style="--k:var(--cap)"><i></i>Capacity</span><span style="--k:var(--conf)"><i></i>Conflict</span></div></div>
   </div>
@@ -269,7 +268,7 @@ const VIS = Math.max(1, Math.min(S, Math.floor(8 / RPS)));
 const HEXW = Math.ceil(D.bits / 4);
 const MAXA = (1n << BigInt(D.bits)) - B;
 const reduced = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-const SPEEDS = [["\u00bd\u00d7", 0.5], ["1\u00d7", 1], ["2\u00d7", 2], ["4\u00d7", 4], ["Fast", 50], ["Turbo", 500]];
+const SPEEDS = [["Slow", 0.5], ["Normal", 1], ["Fast", 3], ["Instant", 500]];
 let speed = 1, playing = false, pos = 0, token = 0, focus = 0, lines, heat, stt, tape, narr = [];
 
 const pad = (h) => "0x" + h.replace(/^0x/, "").padStart(HEXW, "0");
@@ -393,7 +392,7 @@ function renderStats() {
     return j < 0 ? "<span></span>" : `<span class="${j === tape.length - 1 ? "n" : ""}" style="background:${MTC[tape[j]]}"></span>`;
   }).join("");
   const inp = $(".ls-scrub input"); inp.max = N; inp.value = pos;
-  $(".ls-pos").textContent = `access ${pos.toLocaleString()} / ${N.toLocaleString()}`;
+  $(".ls-pos").textContent = `${pos.toLocaleString()} / ${N.toLocaleString()}`;
 }
 
 function lerp(scale, t) {
@@ -411,7 +410,7 @@ function renderHeat() {
   // As in the proposal: one row per set, one column per way.
   const cv = $(".ls-heatbox canvas"), dpr = window.devicePixelRatio || 1;
   const oy = Math.min(S, 512), ox = Math.min(W, 64), sy = S / oy, sx = W / ox;
-  const rowPx = Math.max(1, Math.min(12, 300 / oy));
+  const rowPx = Math.max(1, Math.min(10, 170 / oy));
   const chh = Math.max(48, Math.round(oy * rowPx));
   if (cv.style.height !== chh + "px") cv.style.height = chh + "px";
   const cw = cv.clientWidth || 260;
@@ -419,7 +418,7 @@ function renderHeat() {
     cv.width = Math.round(cw * dpr); cv.height = Math.round(chh * dpr);
   }
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, chh);
-  const scale = D.heat[document.documentElement.dataset.theme === "light" ? "light" : "dark"];
+  const scale = D.heat;
   let mx = 0; for (let k = 0; k < heat.length; k++) if (heat[k] > mx) mx = heat[k];
   const cw2 = cw / ox, ch2 = chh / oy;
   const gx = cw2 > 6 ? 2 : 0, gy = ch2 >= 4 ? 1 : 0;
@@ -438,7 +437,7 @@ function renderHeat() {
     const r = Math.floor(focus / sy);
     g.strokeRect(0.75, r * ch2 + 0.25, cw - 1.5, Math.max(ch2 - 0.5, 1.5));
   }
-  $(".ls-hcap").textContent = `one row per set (${S})` + (W > 1 ? ` \u00b7 ${W} ways \u2192` : "");
+  $(".ls-hcap").textContent = `${S} set${S > 1 ? "s" : ""} \u00d7 ${W} way${W > 1 ? "s" : ""}`;
 }
 function renderAll(cpuEntry) {
   renderCache(stt.acc ? focus : -1);
@@ -452,7 +451,7 @@ function rebuild(k, quiet = false) {
   reset(); k = Math.max(0, Math.min(N, k));
   for (let i = 0; i < k; i++) apply(i);
   pos = k;
-  if (!quiet) clearNarr(k ? `Jumped to access ${k.toLocaleString()}.` : "Press <b>Play</b> to send the trace through the cache.");
+  if (!quiet) clearNarr(k ? `Jumped to access ${k.toLocaleString()}.` : "Press <b>Play</b> to send the addresses through the cache.");
   renderAll();
 }
 
@@ -606,7 +605,7 @@ async function loop() {
       }
     }
   } catch (err) { if (err !== "stale") console.error(err); }
-  if (tk === token && pos >= N) { setPlaying(false); bus(0); if (N) say("Reached the end of the trace.", "var(--faint)"); }
+  if (tk === token && pos >= N) { setPlaying(false); bus(0); if (N) say("Reached the end of the address list.", "var(--faint)"); }
 }
 function play() {
   if (pos >= N) rebuild(0);
@@ -647,7 +646,6 @@ if (!MANUAL) document.addEventListener("keydown", (ev) => {
   else if (ev.key === "ArrowRight") { ev.preventDefault(); step(); }
   else if (ev.key === "ArrowLeft") { ev.preventDefault(); setPlaying(false); rebuild(pos - 1); }
 });
-new MutationObserver(() => alive() && renderHeat()).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
 new ResizeObserver(() => alive() && renderHeat()).observe($(".ls-heatbox canvas"));
 
 $(".ls-cinfo").innerHTML = `<b>${D.size}</b> &middot; ${S} set${S > 1 ? "s" : ""} &times; ${W} way${W > 1 ? "s" : ""} &middot; ${D.policy} &middot; ${D.wb ? "write-back" : "write-through"}`;
@@ -659,7 +657,7 @@ if (MANUAL) {
     else animate(N - 1, token).catch(() => {});
   } else {
     rebuild(0, true);
-    clearNarr("Type an address and press <b>Access</b>, or press <b>Next from trace</b>.");
+    clearNarr("Type an address and press <b>Access</b>, or press <b>Next address</b>.");
   }
 } else {
   $(".ls-note").textContent = D.total > N ? `Showing the first ${N.toLocaleString()} of ${D.total.toLocaleString()} accesses.` : "";
