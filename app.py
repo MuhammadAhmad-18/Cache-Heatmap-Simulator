@@ -801,7 +801,7 @@ Any combination of the two choices can be selected.
 W 0x2000            # a write: put W in front
 R 0x2004            # R for a read is optional
 0x00, 0x04, 0x400   # several addresses on one line, separated by commas""", language="text")
-    st.caption(f"# starts a comment. Up to {MAX_ACCESSES:,} addresses. A longer list can be loaded from a text "
+    st.caption(f"`#` starts a comment. Up to {MAX_ACCESSES:,} addresses. A longer list can be loaded from a text "
                "file under More options (one access per line).")
 
 # Collapse the sidebar when the user scrolls the main page (installed once per browser tab).
